@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.12.1
+// @version      1.12.2
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -4822,8 +4822,9 @@ void main(){
     async function nativeFlyTo(lat, lon, zoom) {
         if (nativeCam.broken) return false;
         armNativeCamera();
-        // 實例要等 Google 畫下一幀才拿得到；地圖靜止時可能還沒有 → 最多等 300 ms
-        for (let i = 0; i < 6 && !nativeCam.view; i++) await wait(50);
+        // 實例要等 Google 畫下一幀才拿得到（載入時早就包好，通常已經有了）；還沒有就最多等 1 秒
+        for (let i = 0; i < 20 && !nativeCam.view; i++) await wait(50);
+        if (!nativeCam.view) writeDiag({ step: 'native-miss', armed: nativeCam.armed });
         const v = nativeCam.view;
         const vp = readViewport();
         const cur = v && camArrayOf(v);
@@ -5398,6 +5399,12 @@ void main(){
     // directions 請求在頁面載入的最初期（0.00s）就發出，晚一步就錯過。
     armInterceptors();
     armGlHook();
+    // 原生鏡頭：Google 的程式載好就先包好，讓頁面載入時的那幾幀就記下地圖畫面物件。
+    // v1.12.0 是點了才包：地圖靜止時沒有幀，300 ms 內拿不到 → 退回舊拖曳（使用者看到「先甩出去再拉回來」）
+    {
+        let tries = 0;
+        const t = setInterval(() => { if (armNativeCamera() || ++tries > 120) clearInterval(t); }, 250);
+    }
 
     // UI 則要等 DOM 有東西可以掛才啟動
     if (document.readyState === 'loading') {
