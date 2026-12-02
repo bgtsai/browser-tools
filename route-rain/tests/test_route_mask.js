@@ -2,7 +2,7 @@
 // 從腳本用 acorn 依節點範圍抽出 routeMask 與相依的純函式／常數，餵假的線段資料（每筆 20 bytes：int16×4 起訖、uint16×2 樣式）。
 const fs = require('fs'), path = require('path');
 const acorn = require(require.resolve('acorn', { paths: [process.cwd(), '/home/claude/jstools'] }));
-const NAMES = ['RT_NEAR', 'RT_NEAR_SHARE', 'RT_SAMPLES', 'RT_PARALLEL', 'RT_MAX_BREAKS', 'RT_CELL', 'segMid', 'nearIdx', 'nearRoute', 'SEL_FILL', 'SEL_FILL_TOL', 'RT_COLOR_MISS_MAX', 'isSelFill', 'routeMask'];
+const NAMES = ['RT_NEAR', 'RT_NEAR_SHARE', 'RT_SAMPLES', 'RT_PARALLEL', 'RT_MAX_BREAKS', 'RT_CELL', 'segMid', 'nearIdx', 'nearRoute', 'SEL_HUE_GAP', 'SEL_MAX_LUM', 'RT_COLOR_MISS_MAX', 'isSelFill', 'routeMask'];
 
 function extract(src) {
     const ast = acorn.parse(src, { ecmaVersion: 2022 });
@@ -85,7 +85,7 @@ function run(src) {
     const mB2 = routeMask(pack(B2), B2.length, k, geo, null, st1);
     checks.push(['圖磚批裡路況色（外框不同）的選中路線照樣換色', !!mB2 && all(of(B2, mB2, [500, 0]), 1)]);
     checks.push(['同一批圖磚的街道還是不換色', !!mB2 && all(of(B2, mB2, [172, 0]), 0) && all(of(B2, mB2, [173, 0]), 0)]);
-    checks.push(['顏色容許差：#26068b 算、#3331f3 不算', isSelFill('38.6.139.255/0.0.0.255') && !isSelFill(ALT)]);
+    checks.push(['各級選中色都算（#23038e、#0e0158）、替代 #3331f3／#302ff7 、灰色街道、深灰（夜間模式）不算', isSelFill(SEL) && isSelFill('14.1.88.255/71.16.251.255') && !isSelFill(ALT) && !isSelFill(ALTJAM) && !isSelFill(ST) && !isSelFill('40.40.40.255/90.90.90.255')]);
     // Google 換配色：選中路線變成沒見過的顏色 → 累積後退回幾何判斷
     const st2 = mkStyle({ '90,2': '10.120.40.255/0.0.0.255', '90,0': ALT, '90,1': ALT });
     let mE; for (let r = 0; r <= RT_COLOR_MISS_MAX; r++) mE = routeMask(pack(A), A.length, k, geo, null, st2);
@@ -111,7 +111,8 @@ if (process.argv.includes('--mutants')) {
         ['不看方向', s => s.replace('if (!U2 || !L2 || dot * dot >= RT_PARALLEL * RT_PARALLEL * U2 * L2) return true;', 'return true;')],
         ['不看顏色（v1.10.x）', s => s.replace('if (pair && style.isRoute(pair)) { take(g); continue; }', '')],
         ['顏色不符照樣靠幾何（v1.11.x）', s => s.replace('if (g.colorOnly) { style.miss(); continue; }', '')],
-        ['容許差太寬', s => s.replace('const SEL_FILL_TOL = 8;', 'const SEL_FILL_TOL = 120;')],
+        ['亮度門檻太寬', s => s.replace('const SEL_MAX_LUM = 45;', 'const SEL_MAX_LUM = 90;')],
+        ['不看色調', s => s.replace('const SEL_HUE_GAP = 50;', 'const SEL_HUE_GAP = -999;')],
         ['不退回幾何', s => s.replace('if (pair && !style.fallback())', 'if (pair)')],
         ['一開始就退回', s => s.replace('if (pair && !style.fallback())', 'if (pair && false)')],
         ['不看貼不貼著', s => s.replace('if (hit < m * RT_NEAR_SHARE) continue;', '')],

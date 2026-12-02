@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.11.3
+// @version      1.12.0
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -2828,6 +2828,26 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         return { title, addr };
     }
 
+    /**
+     * 地點欄（寬度有限）用的短名稱：路名開頭最重要，把前面的郵遞區號、縣市、區、里拿掉，
+     * 括號裡的地址（「住家（103臺北市…）」）也拿掉。浮動卡片仍用完整名稱（使用者 2026-12-02 要求）。
+     * 例：「10491臺北市中山區XX里YY路1號」→「YY路1號」；拿光了就用原名。
+     */
+    function shortRowTitle(t) {
+        if (!t) return t;
+        let s = t.replace(/\s*[（(][^）)]*\d[^）)]*[）)]\s*/g, '').trim() || t;
+        const admin = /^\d{3,6}\s*/.test(s) || /^[一-龥]{1,3}[縣市](?=[一-龥])/.test(s);
+        if (admin) {
+            s = s.replace(/^\d{3,6}\s*/, '')
+                .replace(/^(?:臺灣|台灣)/, '')
+                .replace(/^[一-龥]{1,3}?[縣市](?=[一-龥])/, '')
+                .replace(/^[一-龥]{1,3}?[區鄉鎮市](?=[一-龥])/, '');
+            // 里／村：後面接的是路街巷號才拿掉（「萬里」「雙連里」這類要看後面）
+            s = s.replace(/^[一-龥]{1,3}?[里村](?=[一-龥0-9\-]*?[路街道巷弄號段])/, '');
+        }
+        return s.trim() || t;
+    }
+
     /** 地點欄右側的時間：起點寫「出發」、終點寫「抵達」，中間寫出發後幾分 */
     function nodeTimeLabel(n) {
         if (n.kind === 'origin') return KIND_LABEL.origin;
@@ -2838,8 +2858,8 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     function refreshRowLabels(view) {
         view.rowEls.forEach((rowEl, ri) => {
             const p = rowEl.querySelector('.' + PREFIX + '-p');
-            const t = nodeTitle(view.nodes[ri]).title;
-            if (p.textContent !== t) { p.textContent = t; p.title = t; }
+            const full = nodeTitle(view.nodes[ri]).title, t = shortRowTitle(full);
+            if (p.textContent !== t) { p.textContent = t; p.title = full; }
         });
     }
 
@@ -2887,9 +2907,9 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         // 格線
         parts.push(`<div class="${P}-rows" style="height:${rowsH}px">`);
         nodes.forEach((n, ri) => {
-            const t = nodeTitle(n).title;
+            const full = nodeTitle(n).title, t = shortRowTitle(full);
             parts.push(`<div class="${P}-row"><div class="${P}-lab">` +
-                `<span class="${P}-p" title="${escapeHtml(t)}">${escapeHtml(t)}</span>` +
+                `<span class="${P}-p" title="${escapeHtml(full)}">${escapeHtml(t)}</span>` +
                 `<span class="${P}-m">${nodeTimeLabel(n)}</span></div>`);
             for (let ci = 0; ci < cols; ci++) {
                 const c = cells[ri][ci];
@@ -3777,24 +3797,26 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             k[1] + (dv.getInt16(b + 2, true) + dv.getInt16(b + 6, true)) / 2 * f];
     };
 
-    // 選中路線的本體色（樣式貼圖第 7 列）。實測（2026-11-25）：台北自行車／汽車、孟買尖峰汽車都是 #23038e，
-    // 路況（紅 #bd2b2b、橘 #ffb33f）只改第 10 列；替代路線 #3331f3、街道灰色系，都不會是這個色。
-    // 必須寫死、不能「邊用邊學」：v1.11.0～1.11.1 用投票學，只有替代路線的批次裡「最深」的就是替代色，被學進去、三條全塗。
-    const SEL_FILL = [35, 3, 142];
-    const SEL_FILL_TOL = 8;           // 每個色版容許的差（貼圖是 8 位元，留一點餘裕）
+    // 選中路線的本體色（樣式貼圖第 7 列）：深藍紫色系。實測（2026-11-25～12-02）：
+    //   選中 14 級 #23038e（亮度 28）、16 級 #0e0158（亮度 15）——會隨縮放級數變，不能寫死單色（v1.11.2 的錯）；
+    //   替代路線 #3331f3／#302ff7（亮度約 70）；路況（紅 #bd2b2b、橘 #ffb33f）只改第 10 列；街道灰色系。
+    // → 「藍紫色調（B 比 R、G 都高 SEL_HUE_GAP 以上）而且亮度 < SEL_MAX_LUM」才算選中路線。
+    // 不能「邊用邊學」：v1.11.0～1.11.1 用投票學，只有替代路線的批次裡「最深」的就是替代色，被學進去、三條全塗。
+    const SEL_HUE_GAP = 50;
+    const SEL_MAX_LUM = 45;           // 選中 15～28、替代約 70，取中間
     const RT_COLOR_MISS_MAX = 20;     // 幾何判斷像路線、但顏色一次都沒對上的組累積這麼多 → Google 換配色了，退回幾何判斷並在 ⓘ 警告
 
     /** 「r.g.b.a/r.g.b.a」（本體/外框）的本體色是不是選中路線的顏色 */
     function isSelFill(pair) {
-        const c = pair.split('/')[0].split('.').map(Number);
-        return SEL_FILL.every((v, i) => Math.abs(c[i] - v) <= SEL_FILL_TOL);
+        const [r, g, b] = pair.split('/')[0].split('.').map(Number);
+        return b - r >= SEL_HUE_GAP && b - g >= SEL_HUE_GAP && 0.299 * r + 0.587 * g + 0.114 * b < SEL_MAX_LUM;
     }
 
     /**
      * 讀 Google 的線條樣式：每段線段的 w.xy 查貼圖 g 得到樣式位置 P（Ba：g＋b·256、a），
      * 再查貼圖 e 的第 18·P.y＋7 列（本體色，shader 的 _k）、＋10 列（外框色，_j）。跟頂點 shader 的 Ca／Aa 一樣。
      * 選中路線（2026-11-25 實測，自行車與汽車相同）本體 #23038e、外框 #450efb；替代路線 #3331f3／#b8c9fd；街道灰色系。
-     * 本體色＝SEL_FILL 就是選中路線（不看形狀）；路況只改外框色（第 10 列），所以只比本體色。
+     * 本體色是深藍紫（isSelFill）就是選中路線（不看形狀）；路況只改外框色（第 10 列），所以只比本體色。
      * 讀一次兩張貼圖約 9 ms（1024×64＋16384×18），只在第一次或 Google 改了貼圖（texSubImage2D／texImage2D）時重讀。
      */
     function routeStyle(gl, prog, L) {
@@ -4728,6 +4750,105 @@ void main(){
         return off ? Math.hypot(off.dx, off.dy) <= DEAD_ZONE_PX : false;
     }
 
+
+    // ── Google 原生鏡頭動畫（v1.12.0）──
+    //
+    // 點「詳細資料」的步驟卡片時，地圖會一個連續動作飛過去。2026-12-02 讀 Google 的程式找到：
+    // 地圖畫面物件（壓縮名 _.YRc，extends _.YO）的 moveTo(目標鏡頭, 內容, 選項, flow, 完成回呼)；
+    // 新舊畫面比例 ≤256 倍、中心偏移 ≤1.5 倍範圍才跑動畫（_.ERc：遠就先拉高再降、約 1 秒），否則瞬間跳。
+    // 鏡頭是 [[高度m, 經度, 緯度], [方位,傾斜,0], [寬,高], 13.1, null, [0,0]]，每升一級高度減半。
+    // 實例沒有掛全域：包住類別原型的方法，Google 每幀會呼叫（O4／fZ／oj），第一次就記下 this。
+    // 名稱都是壓縮名、改版會換 → 用特徵找（原型自有 moveTo(5 參數)＋EB、實例 camera.get() 是上面那種陣列）；
+    // 找不到或呼叫出錯就回 false，呼叫端退回舊的「拖曳＋鍵盤 +／-」。
+    // 選項只會被讀 .H（≠2 才跑動畫），flow 只會被呼叫 tick／Qd／callback／done → 給最小替身。
+    const NATIVE_CAM_TIMEOUT_MS = 4000;
+    const nativeCam = { armed: false, view: null, broken: '' };
+
+    function camArrayOf(v) {
+        try {
+            const c = v && v.camera && typeof v.camera.get === 'function' ? v.camera.get() : null;
+            const a = c && JSON.parse(JSON.stringify(c));
+            return Array.isArray(a) && Array.isArray(a[0]) && a[0].length === 3 &&
+                a[0].every(Number.isFinite) && Array.isArray(a[2]) ? { cam: c, arr: a } : null;
+        } catch (e) { return null; }
+    }
+
+    /** 包住地圖畫面類別的原型方法，等 Google 下一幀呼叫時記下實例。可重複呼叫 */
+    function armNativeCamera() {
+        if (nativeCam.armed) return true;
+        const ns = pageWindow()._;
+        if (!ns || typeof ns !== 'object') return false;
+        const protos = new Set();
+        for (const k of Object.keys(ns)) {
+            let f;
+            try { f = ns[k]; } catch (e) { continue; }
+            if (typeof f !== 'function' || !f.prototype) continue;
+            const P = f.prototype;
+            if (Object.prototype.hasOwnProperty.call(P, 'moveTo') && typeof P.moveTo === 'function' &&
+                P.moveTo.length === 5 && Object.prototype.hasOwnProperty.call(P, 'EB')) {
+                protos.add(P);
+                const parent = Object.getPrototypeOf(P);
+                if (parent && parent !== Object.prototype) protos.add(parent);
+            }
+        }
+        if (!protos.size) return false;
+        for (const P of protos) {
+            for (const m of Object.getOwnPropertyNames(P)) {
+                if (m === 'constructor' || m === 'moveTo') continue;
+                let o;
+                try { o = P[m]; } catch (e) { continue; }
+                if (typeof o !== 'function' || o.__rrCam) continue;
+                const w = function (...a) {
+                    if (!nativeCam.view && this && camArrayOf(this)) nativeCam.view = this;
+                    return o.apply(this, a);
+                };
+                w.__rrCam = true;
+                try { P[m] = w; } catch (e) { /* 唯讀就算了 */ }
+            }
+        }
+        nativeCam.armed = true;
+        return true;
+    }
+
+    /**
+     * 用 Google 的鏡頭動畫把畫面中心移到 (lat, lon)、縮放到 zoom（可有小數）。
+     * 成功（動畫跑完）回 true；拿不到實例或出錯回 false（呼叫端退回舊做法）。
+     */
+    async function nativeFlyTo(lat, lon, zoom) {
+        if (nativeCam.broken) return false;
+        armNativeCamera();
+        // 實例要等 Google 畫下一幀才拿得到；地圖靜止時可能還沒有 → 最多等 300 ms
+        for (let i = 0; i < 6 && !nativeCam.view; i++) await wait(50);
+        const v = nativeCam.view;
+        const vp = readViewport();
+        const cur = v && camArrayOf(v);
+        if (!cur || !vp || typeof v.moveTo !== 'function') return false;
+        try {
+            const arr = cur.arr;
+            // 高度跟縮放級數的關係用「目前鏡頭高度 ↔ 網址級數」換算（每級一半）
+            arr[0] = [arr[0][0] * Math.pow(2, vp.zoom - zoom), lon, lat];
+            const target = new cur.cam.constructor(arr);
+            const keyBefore = viewportKey();
+            const w = pageWindow();
+            const flow = new w.Proxy({}, {
+                get: (t, k) => k === 'then' ? undefined
+                    : k === 'callback' ? (fn => fn) : (() => flow),
+            });
+            const done = await new Promise(resolve => {
+                const timer = setTimeout(() => resolve(false), NATIVE_CAM_TIMEOUT_MS);
+                v.moveTo(target, null, { H: 0 }, flow, () => { clearTimeout(timer); resolve(true); });
+            });
+            if (!done) return false;
+            lastSettled = await waitViewportSettled(keyBefore);
+            writeDiag({ step: 'native-fly', target: [+lat.toFixed(5), +lon.toFixed(5), +zoom.toFixed(2)] });
+            return true;
+        } catch (e) {
+            nativeCam.broken = String(e && e.message || e).slice(0, 120);
+            warn('Google 鏡頭動畫無法使用，改用拖曳＋鍵盤縮放：', nativeCam.broken);
+            return false;
+        }
+    }
+
     async function focusMapOn(lat, lon) {
         // 動畫要好幾秒：期間又點了別的格子，或離開路線地圖（進街景、點地點；見 applyPageMode），
         // 這一趟就停手——不然它會在街景裡繼續拖、把網址改回路線（v1.4.0 無頭測試抓到）
@@ -4738,6 +4859,9 @@ void main(){
             log('已經夠接近目標，不動作');
             return;
         }
+        // 先用 Google 自己的鏡頭動畫（一個連續動作、落點精準）；不行才走下面的舊做法
+        if (await nativeFlyTo(lat, lon, MAP_FOCUS_ZOOM)) return;
+        if (!alive()) return;
         const canvas = findMapCanvas();
         const vp0 = readViewport();
         if (!canvas || !vp0) {
@@ -4898,6 +5022,22 @@ void main(){
             box: [box.minX, box.minY, box.maxX, box.maxY].map(Math.round), area: [a.left, a.top, a.right, a.bottom] });
         // 已經整條在可見區、而且不會小到看不清楚（再拉近不到一級）就不動
         if (inside && target - vp.zoom < 1) return;
+        // Google 鏡頭動畫：縮放可以有小數，一次把路線外框中心放到可見區中心
+        {
+            const c = projectToPixel(vp.lat, vp.lon, vp.zoom);       // 畫面中心（世界像素）
+            const r = canvasRectOf();
+            const bx = c.x + (box.cx - (r.left + r.width / 2));
+            const by = c.y + (box.cy - (r.top + r.height / 2));
+            const ax = (a.left + a.right) / 2 - (r.left + r.width / 2);
+            const ay = (a.top + a.bottom) / 2 - (r.top + r.height / 2);
+            const k = Math.pow(2, target - vp.zoom);
+            // 目標級數下：路線中心要落在可見區中心 → 畫面中心＝路線中心 − 可見區偏移
+            const ctr = unprojectFromPixel(bx * k - ax, by * k - ay, target);
+            if (await nativeFlyTo(ctr.lat, ctr.lon, target)) {
+                writeDiag({ step: 'fit-done', zoom: target, native: true });
+                return;
+            }
+        }
         // 拉近前先平移：拉近以畫布中心為錨點，先把路線帶到中間，拉近後才不會跑出畫面
         if (target > vp.zoom) await panRouteToArea(canvas, tl);
         // 縮放只能整級（鍵盤 +／-）：往下取整，寧可多縮小一點，也不要拉太近讓路線跑出可見區
@@ -4907,6 +5047,11 @@ void main(){
         const end = readViewport();
         writeDiag({ step: 'fit-done', zoom: end ? end.zoom : null, box: (() => {
             const b = routeScreenBox(tl); return b ? [b.minX, b.minY, b.maxX, b.maxY].map(Math.round) : null; })() });
+    }
+
+    function canvasRectOf() {
+        const el = findMapCanvas();
+        return el ? el.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
     }
 
     /** 回傳最大的那張地圖畫布「元素」——呼叫端會直接對它取尺寸與派送事件 */
