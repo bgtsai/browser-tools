@@ -44,13 +44,13 @@ def run(engine, pw):
 
     pr = R('#rr-panel')
     check('面板貼左下、寬＝視窗−64', pr[0] == 0 and pr[2] == 1512 - 64 and abs(pr[1] + pr[3] - 888) < 0.5, pr)
-    # 11 列全放得下：40＋52＋11×16＋8 ＝ 276 < 288，高度＝內容高
-    check('內容放得下時高度＝內容高 276', abs(pr[3] - 276) < 0.5, pr[3])
+    # 11 列全放得下：40＋52＋11×14＋8 ＝ 254 < 288，高度＝內容高
+    check('內容放得下時高度＝內容高 254', abs(pr[3] - 254) < 0.5, pr[3])
     cells = pg.evaluate("[...document.querySelectorAll('.rr-row')[0].querySelectorAll('.rr-c')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width]; })")
     check('每列 96 格', len(cells) == 96, len(cells))
     lefts = [c[0] for c in cells]
-    check('欄距 13、色塊 12、第一格在地點欄 140 之後', all(abs(lefts[i+1]-lefts[i]-13) < 0.01 for i in range(95)) and cells[0][2] == 12 and abs(lefts[0] - 140) < 0.01, lefts[:3])
-    check('右端不超出面板', lefts[-1] + 12 <= pr[2], lefts[-1])
+    check('欄距 14、色塊 11（GitHub 比例）、第一格在地點欄 140 之後', all(abs(lefts[i+1]-lefts[i]-14) < 0.01 for i in range(95)) and cells[0][2] == 11 and abs(lefts[0] - 140) < 0.01, lefts[:3])
+    check('最後一格在 140＋95×14（1512 寬視窗會橫捲，使用者選 A 時已知）', abs(lefts[-1] - (140 + 95*14)) < 0.01, lefts[-1])
     # 刻度：整點圓、15 分小點的中心＝色塊中心，且都在整數像素；軸線中心＝圓心
     marks = pg.evaluate("""(() => { const ax = document.querySelector('.rr-axis').getBoundingClientRect();
       const f = s => [...document.querySelectorAll(s)].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
@@ -58,10 +58,11 @@ def run(engine, pw):
     axc = marks['ax'][0] + marks['ax'][1] / 2
     hourc = [(h[0] + h[2]/2, h[1] + h[3]/2) for h in marks['hour']]
     hs = pg.evaluate("(() => { const s = getComputedStyle(document.querySelector('.rr-hour')); return [s.backgroundColor, s.borderTopWidth, s.borderTopColor, s.boxShadow, s.color]; })()")
-    check('整點圓：配色最深級內圈（K2 #5f249f）＋2px 白圈＋陰影、白字', hs[0] == 'rgb(95, 36, 159)' and hs[1] == '2px' and hs[2] == 'rgb(255, 255, 255)' and 'rgba(60, 64, 67' in hs[3] and hs[4] == 'rgb(255, 255, 255)', hs)
+    check('整點圓：Google 地標紫（K2 #b56aff）＋2px 白圈＋陰影、白字', hs[0] == 'rgb(181, 106, 255)' and hs[1] == '2px' and hs[2] == 'rgb(255, 255, 255)' and 'rgba(60, 64, 67' in hs[3] and hs[4] == 'rgb(255, 255, 255)', hs)
     check('整點圓 20px、垂直中心＝軸線中心', all(h[2] == 20 for h in marks['hour']) and all(abs(c[1]-axc) < 0.01 for c in hourc), (axc, hourc[:2]))
-    cellc = set(round(l + 6, 2) for l in lefts)
-    check('整點圓與小點的水平中心＝色塊中心', all(round(c[0], 2) in cellc for c in hourc) and all(round(q[0]+q[2]/2, 2) in cellc for q in marks['q']))
+    cellc = [l + 5.5 for l in lefts]
+    near = lambda x: any(abs(x - c) <= 0.5 for c in cellc)
+    check('整點圓與小點的水平中心＝色塊中心（±0.5 px）', all(near(c[0]) for c in hourc) and all(near(q[0]+q[2]/2) for q in marks['q']))
     check('刻度都落在整數像素', all(float(v).is_integer() for m in marks['hour'] + marks['q'] for v in m[:2]))
     check('96 欄＝24 個整點＋72 個小點', len(marks['hour']) == 24 and len(marks['q']) == 72, (len(marks['hour']), len(marks['q'])))
     # 地點欄的時間靠右排整齊
@@ -90,7 +91,7 @@ def run(engine, pw):
     pg.evaluate("window.__rr.applyPalette('m')")
     same = pg.evaluate("window.__rrFirstCell === document.querySelector('.rr-row .rr-c')")
     hm = pg.evaluate("getComputedStyle(document.querySelector('.rr-hour')).backgroundColor")
-    check('換成 M 藍：整點圓內圈跟著換（#284774）', hm == 'rgb(40, 71, 116)', hm)
+    check('換成 M 藍：整點圓內圈跟著換（Google 地標藍 #0597ff）', hm == 'rgb(5, 151, 255)', hm)
     check('換成 M 藍：格子即時換色、格線沒重畫', bg('.rr-row:nth-child(3) .rr-c', 0) == 'rgb(149, 177, 235)' and bg('.rr-lg i', 0) == 'rgb(219, 226, 248)' and same)
     # 設定：選了即時預覽，取消改回原本的；儲存才記住
     pg.evaluate("window.__rr.openSettings()")
@@ -113,7 +114,7 @@ def run(engine, pw):
     x, y = cell_xy(4, 48)
     pg.mouse.move(x, y)
     hov = R('.rr-cbr.rr-hov')
-    check('指到的欄出現藍框，位置＝那一欄', abs(hov[0] - (140 + 48*13 - 2)) < 0.01 and hov[2] == 16, hov)
+    check('指到的欄出現藍框，位置＝那一欄', abs(hov[0] - (140 + 48*14 - 2)) < 0.01 and hov[2] == 15, hov)
     fb = pg.evaluate("(() => { const s = getComputedStyle(document.querySelector('.rr-cbr.rr-hov')); return [s.borderLeftWidth, s.borderLeftColor, s.boxShadow, s.clipPath]; })()")
     check('指到的欄框：1px 藍邊＋藍色光暈，接縫處切掉光暈', fb[0] == '1px' and fb[1] == 'rgb(26, 115, 232)' and 'rgba(26, 115, 232' in fb[2] and '8px' in fb[2] and fb[3].startswith('inset(0'), fb)
     sel = pg.text_content('.rr-sel'); mx = pg.text_content('.rr-max')
@@ -125,7 +126,7 @@ def run(engine, pw):
     check('指到的列地點欄反白', hl)
     shot('2_hover')
     # 移到標頭：只換欄、不出 tooltip
-    pg.mouse.move(140 + 10*13 + 6, pr[1] + 40 + 20)
+    pg.mouse.move(140 + 10*14 + 5, pr[1] + 40 + 20)
     check('指到標頭只換欄、不出 tooltip', pg.text_content('.rr-sel').startswith('00:00') and pg.evaluate("document.getElementById('rr-tip').style.display") == 'none', pg.text_content('.rr-sel'))
 
     # 釘住
@@ -134,7 +135,7 @@ def run(engine, pw):
     pg.mouse.move(700, 100)       # 離開面板
     pin = R('.rr-cbr.rr-pinbox')
     piv = R('.rr-pin')
-    check('點一下釘住：深框＋▼ 在那一欄', abs(pin[0] - (140 + 68*13 - 2)) < 0.01 and abs(piv[0] - (140 + 68*13)) < 0.01, (pin, piv))
+    check('點一下釘住：深框＋▼ 在那一欄', abs(pin[0] - (140 + 68*14 - 2)) < 0.01 and abs(piv[0] - (140 + 68*14)) < 0.01, (pin, piv))
     check('滑鼠移開後顯示釘住的那一欄', pg.text_content('.rr-sel') == '14:30 出發 → 14:44 抵達', pg.text_content('.rr-sel'))
     check('藍框收起', pg.evaluate("document.querySelector('.rr-cbr.rr-hov').style.display") == 'none')
     shot('3_pinned')
@@ -160,7 +161,7 @@ def run(engine, pw):
     check('收合：只剩 40px 標題列、按鈕字改〔展開〕', pr2[3] == 40 and pg.text_content('[data-rr-act="collapse"]') == '展開' and abs(pr2[1] + 40 - 888) < 0.5, pr2)
     shot('5_collapsed')
     pg.click('[data-rr-act="collapse"]')
-    check('展開回原高度', abs(R('#rr-panel')[3] - 276) < 0.5)
+    check('展開回原高度', abs(R("#rr-panel")[3] - 254) < 0.5)
 
     # 拖拉高度：往下拉變矮、存起來；放不下時可以上下捲
     gr = R('.rr-grip')
@@ -168,14 +169,14 @@ def run(engine, pw):
     pg.mouse.move(gx, gy); pg.mouse.down(); pg.mouse.move(gx, gy + 100, steps=5); pg.mouse.up()
     h = R('#rr-panel')[3]
     saved = pg.evaluate("window.__gm.panelHeight")
-    check('拖拉把手往下 100px → 變矮並記住', abs(h - 176) < 0.5 and saved == 176, (h, saved))
+    check('拖拉把手往下 100px → 變矮並記住', abs(h - 154) < 0.5 and saved == 154, (h, saved))
     sc = pg.evaluate("(() => { const s = document.querySelector('.rr-scroll'); s.scrollTop = 1000; return [s.scrollTop, s.scrollHeight, s.clientHeight]; })()")
     check('放不下時可以上下捲', sc[0] > 0, sc)
     hd = R('.rr-head'); sb = R('.rr-scroll')
     check('捲動後標頭留在上方', abs(hd[1] - sb[1]) < 0.5, (hd, sb))
     shot('6_short_scrolled')
     pg.mouse.move(gx, gy + 100); pg.mouse.down(); pg.mouse.move(gx, 0, steps=5); pg.mouse.up()
-    check('往上拉到頂：高度停在內容高、記成「全放」', abs(R('#rr-panel')[3] - 276) < 0.5 and pg.evaluate("window.__gm.panelHeight") == 99999, (R('#rr-panel')[3], pg.evaluate("window.__gm.panelHeight")))
+    check('往上拉到頂：高度停在內容高、記成「全放」', abs(R('#rr-panel')[3] - 254) < 0.5 and pg.evaluate("window.__gm.panelHeight") == 99999, (R('#rr-panel')[3], pg.evaluate("window.__gm.panelHeight")))
 
     # 視窗變窄：橫向捲動，捲軸不蓋到最後一列
     pg.set_viewport_size({'width': 1000, 'height': 888})

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.12.0
+// @version      1.12.1
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -49,16 +49,18 @@
     const ROAD_NAME_MAX_GAP_SEC = 300;         // 節點所在 step 無路名時，前後找路名的時間差上限
 
     // 底部時間軸面板（v1.0.0 介面重構；數值照 mockup v3，1512×888 視窗 1:1）
-    // 96 欄要一次放下：欄距 13（色塊 12＋間距 1）× 96 ＝ 1248，加地點欄 140 ＝ 1388，
-    // 1512 寬的視窗扣掉右側 64 還有 1448，放得下。
+    // 96 欄要一次放下：欄距 14（色塊 11＋間距 3）× 96 ＝ 1344，加地點欄 140 ＝ 1484，
+    // 1512 寬的視窗扣掉右側 64 還有 1448 → 稍窄的視窗會橫捲（使用者選 A，2026-12-02）。
+    // 比例照 GitHub 活躍度方格（10×10、上下左右間距 3、圓角 2）放大：上下左右間距一樣，看起來才勻稱
+    // （v1.11 以前左右 1 px、上下 4 px，看起來是一條條橫線）。
     const PANEL_RIGHT_GAP_PX = 64;             // 右側讓出給 Google 的縮放鈕與街景小人
     const PANEL_TITLE_H_PX = 40;               // 標題列高度（收合時整個面板只剩這麼高）
     const PANEL_DEFAULT_H_PX = 288;            // 使用者還沒拖拉過時的面板高度
     const PANEL_MAP_MIN_PX = 80;               // 拖拉上限：面板上方至少留這麼多地圖
     const PANEL_MIN_ROWS = 3;                  // 拖拉下限：至少看得到這麼多列
-    const CELL_PX = 12;                        // 色塊邊長
-    const COL_PITCH_PX = 13;                   // 每欄節距（色塊＋1px 間距）
-    const ROW_PITCH_PX = 16;                   // 每列節距
+    const CELL_PX = 11;                        // 色塊邊長
+    const COL_PITCH_PX = 14;                   // 每欄節距（色塊＋3px 間距）
+    const ROW_PITCH_PX = 14;                   // 每列節距（同欄距：四面間距一樣）
     const LABEL_W_PX = 140;                    // 左側地點欄寬度（sticky）
     const LABEL_TIME_W_PX = 36;                // 地點欄裡時間的固定寬度，靠右對齊才排得整齊
     // 標頭各層的 y。整點圓 18、15 分小點 4 都是偶數，軸線也取 2px，
@@ -210,9 +212,10 @@
     // 填色 L* 90／72／52／30、外框 L* 62／48／32／14，一級比一級重；最淺級外框取中間調。
     // 色帶、格子、圖例都從這裡取色，切換時不重算路線。
     const PALETTES = {
-        k2: { name: 'K2 紫', fill: ['#ecddf8', '#c9a0eb', '#9d5cde', '#5f249f'],
+        // hour＝時間軸整點圓：取 Google 地標圖示的顏色（使用者截圖取色，2026-12-02）
+        k2: { name: 'K2 紫', hour: '#b56aff', fill: ['#ecddf8', '#c9a0eb', '#9d5cde', '#5f249f'],
             out: ['#b57dea', '#944be2', '#6622af', '#320d5b'] },
-        m: { name: 'M 藍', fill: ['#dbe2f8', '#95b1eb', '#4a7dc6', '#284774'],
+        m: { name: 'M 藍', hour: '#0597ff', fill: ['#dbe2f8', '#95b1eb', '#4a7dc6', '#284774'],
             out: ['#6097ea', '#3d73bb', '#274c7f', '#0f2440'] },
     };
     const PALETTE_DEFAULT = 'k2';
@@ -238,6 +241,7 @@
         const root = document.documentElement;
         pal.fill.forEach((v, i) => root.style.setProperty(`--${PREFIX}-f${i}`, v));
         pal.out.forEach((v, i) => root.style.setProperty(`--${PREFIX}-o${i}`, v));
+        root.style.setProperty(`--${PREFIX}-hour`, pal.hour || pal.fill[3]);
         if (state.ribbon) state.ribbon.cache = null;
         drawRibbon();
     }
@@ -1967,7 +1971,7 @@ ${field('API 授權碼',
   box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
 .${P}-axis{position:absolute;top:${AXIS_Y_PX}px;height:2px;background:#dadce0}
 .${P}-hour{position:absolute;top:${AXIS_Y_PX + 1 - HOUR_DOT_PX / 2}px;width:${HOUR_DOT_PX}px;height:${HOUR_DOT_PX}px;
-  box-sizing:border-box;border-radius:50%;background:var(--${P}-f3);border:${HOUR_RING_PX}px solid #fff;
+  box-sizing:border-box;border-radius:50%;background:var(--${P}-hour);border:${HOUR_RING_PX}px solid #fff;
   box-shadow:0 1px 3px rgba(60,64,67,.4),0 1px 1px rgba(60,64,67,.15);font-size:11px;color:#fff;letter-spacing:-.3px;
   display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
 .${P}-q{position:absolute;top:${AXIS_Y_PX + 1 - QUARTER_DOT_PX / 2}px;width:${QUARTER_DOT_PX}px;
@@ -1983,7 +1987,7 @@ ${field('API 授權碼',
 .${P}-m{font-size:11px;color:#80868b;flex:0 0 ${LABEL_TIME_W_PX}px;text-align:right;white-space:nowrap;
   font-variant-numeric:tabular-nums}
 .${P}-c{width:${CELL_PX}px;height:${CELL_PX}px;flex:0 0 ${CELL_PX}px;margin:${(ROW_PITCH_PX - CELL_PX) / 2}px
-  ${COL_PITCH_PX - CELL_PX}px 0 0;border-radius:2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+  ${COL_PITCH_PX - CELL_PX}px 0 0;border-radius:2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
 /* 欄框分成標頭與格線兩段：標頭是 sticky，畫成一整塊的話上下捲動時會跟標頭錯開。
    樣式是細邊＋往外的光暈（使用者看比較頁定的，粗框太雜）；兩段接縫處用 clip-path 切掉光暈，
    否則接縫會多出一道橫向的光 */
@@ -2010,7 +2014,7 @@ ${field('API 授權碼',
    格子不加外框也不加光暈（使用者看比較頁定的：外框太雜、光暈會滲到只隔 1 px 的隔壁格） */
 ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-shadow:none}`).join('\n')}
 /* 預設值：applyPalette() 會在根節點寫 inline 變數覆蓋，這裡讓還沒套用時也有顏色 */
-:root{${currentPalette().fill.map((v, i) => `--${P}-f${i}:${v};--${P}-o${i}:${currentPalette().out[i]}`).join(';')}}
+:root{${currentPalette().fill.map((v, i) => `--${P}-f${i}:${v};--${P}-o${i}:${currentPalette().out[i]}`).join(';')};--${P}-hour:${currentPalette().hour}}
 [class].${P}-na{background:${RAIN_NA_COLOR} ${RAIN_NA_STRIPES};box-shadow:none}
 /* 設定裡的「色帶配色」：兩個選項各附四級小色條 */
 .${PREFIX}-pals{display:flex;gap:8px}
@@ -2895,10 +2899,11 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         });
         parts.push(`<div class="${P}-axis" style="left:${colX(0)}px;width:${cols * COL_PITCH_PX - 1}px"></div>`);
         departures.forEach((d, ci) => {
+            // 色塊 11 是奇數，中心落在半像素：刻度取整數像素（差 0.5 px，看不出來；落在半像素會糊）
             const cx = colX(ci) + CELL_PX / 2;
             parts.push(d.getMinutes() === 0
-                ? `<div class="${P}-hour" style="left:${cx - HOUR_DOT_PX / 2}px">${d.getHours()}</div>`
-                : `<div class="${P}-q" style="left:${cx - QUARTER_DOT_PX / 2}px"></div>`);
+                ? `<div class="${P}-hour" style="left:${Math.round(cx - HOUR_DOT_PX / 2)}px">${d.getHours()}</div>`
+                : `<div class="${P}-q" style="left:${Math.round(cx - QUARTER_DOT_PX / 2)}px"></div>`);
         });
         parts.push(`<div class="${P}-pin">${ICON_PIN}</div>`);
         parts.push(`<div class="${P}-cbh ${P}-pinbox"></div><div class="${P}-cbh ${P}-hov"></div>`);
@@ -4849,18 +4854,47 @@ void main(){
         }
     }
 
+    /**
+     * 要讓 (lat, lon) 在 zoom 級時落在可見區中央，畫面（鏡頭）中心該在哪。
+     * near＝目前已在該級、目標離可見區中央不到 DEAD_ZONE_PX（不用動）。
+     */
+    function visibleCenterCamera(lat, lon, zoom) {
+        const vp = readViewport();
+        if (!vp) return null;
+        const r = canvasRectOf(), a = visibleMapArea();
+        const ax = (a.left + a.right) / 2 - (r.left + r.width / 2);
+        const ay = (a.top + a.bottom) / 2 - (r.top + r.height / 2);
+        const t = projectToPixel(lat, lon, zoom);
+        const ctr = unprojectFromPixel(t.x - ax, t.y - ay, zoom);
+        let near = false;
+        if (Math.abs(vp.zoom - zoom) <= 0.3) {
+            const c = projectToPixel(vp.lat, vp.lon, vp.zoom), p = projectToPixel(lat, lon, vp.zoom);
+            near = Math.hypot(p.x - c.x - ax, p.y - c.y - ay) <= DEAD_ZONE_PX;
+        }
+        return { lat: ctr.lat, lon: ctr.lon, near };
+    }
+
     async function focusMapOn(lat, lon) {
         // 動畫要好幾秒：期間又點了別的格子，或離開路線地圖（進街景、點地點；見 applyPageMode），
         // 這一趟就停手——不然它會在街景裡繼續拖、把網址改回路線（v1.4.0 無頭測試抓到）
         const seq = ++state.focusSeq;
         const alive = () => seq === state.focusSeq;
+        // 先用 Google 自己的鏡頭動畫（一個連續動作、落點精準）：目標放在「可見區」（扣掉底部面板）中央，
+        // 不是畫面中央（使用者 2026-12-02）。原生鏡頭不靠鍵盤縮放的錨點，所以可以自由選落點。
+        {
+            const nc = visibleCenterCamera(lat, lon, MAP_FOCUS_ZOOM);
+            if (nc && nc.near) {
+                writeDiag({ step: 'skip', reason: '已在可見區中央附近，不動作' });
+                return;
+            }
+            if (nc && await nativeFlyTo(nc.lat, nc.lon, MAP_FOCUS_ZOOM)) return;
+        }
+        // 以下是退路（拖曳＋鍵盤 +／-）：鍵盤縮放以畫面中心為錨，只能把目標放在畫面中心
         if (withinDeadZone(lat, lon)) {
             writeDiag({ step: 'skip', reason: '已在死區內，不動作' });
             log('已經夠接近目標，不動作');
             return;
         }
-        // 先用 Google 自己的鏡頭動畫（一個連續動作、落點精準）；不行才走下面的舊做法
-        if (await nativeFlyTo(lat, lon, MAP_FOCUS_ZOOM)) return;
         if (!alive()) return;
         const canvas = findMapCanvas();
         const vp0 = readViewport();

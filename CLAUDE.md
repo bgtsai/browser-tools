@@ -2,7 +2,14 @@
 
 每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的交接。
 
-## route-rain（RouteRain・旅途中的雨）— v1.12.0 已推送（鏡頭改用 Google 原生動畫、地點欄短名稱、選中路線色改看深藍紫）；**下一步：使用者更新後實機驗收**，再討論「Google 地圖改在背景執行緒（OffscreenCanvas）繪製 → 色帶畫進地圖的整套做法失效」怎麼辦
+## route-rain（RouteRain・旅途中的雨）— v1.12.1 已推送（點格子落在可見區中央、整點圓用 Google 地標色、格子改 GitHub 比例）；**下一步：使用者驗收 v1.12.1**，再討論「Google 地圖改在背景執行緒（OffscreenCanvas）繪製 → 色帶畫進地圖的整套做法失效」怎麼辦
+
+### v1.12.1（2026-12-02 20:4x，使用者授權做到完）
+- v1.12.0 使用者驗收四項都 OK。
+- 點格子：原生鏡頭把目標放在「可見區（扣掉底部面板）」中央（`visibleCenterCamera()`，已在中央附近 DEAD_ZONE_PX 內就不動）；退路（拖曳＋鍵盤）維持畫面中心（鍵盤縮放以畫面中心為錨）。
+- 整點圓：配色加 `hour`（K2 #b56aff／M #0597ff，使用者截 Google 地標取色），CSS 變數 `--rr-hour`。
+- 格子：CELL 11、欄距＝列距 14（四面間距 3，GitHub 活躍度比例），刻度取整數像素（色塊奇數寬，中心在半像素）。96 欄＝1344＋地點欄 140＝1484：1512 寬視窗會橫捲（我先前說放得下是算錯，使用者螢幕 1920 沒問題）。
+- 測試（Chromium）全過；test_panel 期望值跟著改（欄距 14、高度 254、地標色）。
 
 ### 交接（2026-12-02 20:xx，使用者離開、授權自動進行）
 - **重大發現（未處理、要先討論）**：2026-12-02 使用者 Chrome 上，地圖畫布 `canvas.H1VXrf.JRr1M.DnOnV` 呼叫任何 getContext 都丟 InvalidStateError＝已 transferControlToOffscreen，Google 改在 Worker 裡用 WebGL 畫。我們在主執行緒包 WebGL 原型（armGlHook、shader 改寫、路線換色、光暈）全部攔不到：`__rrRoute.state.patched=false`、`why={}`，ⓘ 顯示「疊在地圖上（還沒接上地圖的繪製）」＝退回 SVG 疊加。11-25 還能換色，推測 Google 這週改版（或分批上線）。選項待談：①包 Worker 建構子把攔截程式注入 Worker（大工程，壓縮名、Blob URL）②放棄畫進地圖，回到 SVG 疊加並改善 ③偵測到 Offscreen 就直接用 SVG。
