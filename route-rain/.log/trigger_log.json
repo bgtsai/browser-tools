@@ -1,17 +1,5 @@
 [
   {
-    "created_at_tw": "2026-11-19T06:15:07+08:00",
-    "trigger_event": "schedule"
-  },
-  {
-    "created_at_tw": "2026-11-19T11:45:18+08:00",
-    "trigger_event": "schedule"
-  },
-  {
-    "created_at_tw": "2026-11-19T21:44:03+08:00",
-    "trigger_event": "schedule"
-  },
-  {
     "created_at_tw": "2026-11-20T06:22:21+08:00",
     "trigger_event": "schedule"
   },
@@ -149,6 +137,10 @@
   },
   {
     "created_at_tw": "2026-12-03T01:43:28+08:00",
+    "trigger_event": "schedule"
+  },
+  {
+    "created_at_tw": "2026-12-04T03:50:17+08:00",
     "trigger_event": "schedule"
   }
 ]
