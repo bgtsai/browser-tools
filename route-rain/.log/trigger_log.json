@@ -1,9 +1,5 @@
 [
   {
-    "created_at_tw": "2026-11-22T16:34:41+08:00",
-    "trigger_event": "schedule"
-  },
-  {
     "created_at_tw": "2026-11-23T01:17:37+08:00",
     "trigger_event": "schedule"
   },
@@ -133,6 +129,10 @@
   },
   {
     "created_at_tw": "2026-12-06T09:07:57+08:00",
+    "trigger_event": "schedule"
+  },
+  {
+    "created_at_tw": "2026-12-06T17:16:33+08:00",
     "trigger_event": "schedule"
   }
 ]
