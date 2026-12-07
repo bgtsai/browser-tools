@@ -3,6 +3,13 @@
 <title>Route Rain 氣象快取更新狀態</title>
 <description>路線降雨預報 — GitHub Actions 氣象快取抓取執行紀錄</description>
 <link>https://github.com/bgtsai/browser-tools</link>
+<item><title>🟢 08:30 2026.12.07｜一切正常</title><description><![CDATA[【摘要】成功 22/22 縣市<br>
+<br>
+【重試紀錄】<br>
+（本次無）<br>
+<br>
+【失敗紀錄】<br>
+（本次無）]]></description><pubDate>Mon, 07 Dec 2026 00:34:09 +0000</pubDate><guid isPermaLink="false">route-rain-1796603649</guid></item>
 <item><title>🟢 02:05 2026.12.07｜一切正常</title><description><![CDATA[【摘要】成功 22/22 縣市<br>
 <br>
 【重試紀錄】<br>
@@ -136,11 +143,4 @@
 <br>
 【失敗紀錄】<br>
 （本次無）]]></description><pubDate>Sat, 28 Nov 2026 13:29:51 +0000</pubDate><guid isPermaLink="false">route-rain-1795872591</guid></item>
-<item><title>🟢 12:05 2026.11.28｜一切正常</title><description><![CDATA[【摘要】成功 22/22 縣市<br>
-<br>
-【重試紀錄】<br>
-（本次無）<br>
-<br>
-【失敗紀錄】<br>
-（本次無）]]></description><pubDate>Sat, 28 Nov 2026 04:09:59 +0000</pubDate><guid isPermaLink="false">route-rain-1795838999</guid></item>
 </channel></rss>
