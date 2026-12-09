@@ -3334,7 +3334,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         track('colorMask', (r, g, b, a) => { glr.cm = [r, g, b, a]; });
         track('depthMask', m => { glr.dm = m; });
         armRouteHook(P, visible);
-        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; }, trace(on) { const t = glr.trace; glr.trace = on ? [] : null; return t; } }; } catch (e) { /* 只是診斷 */ }
+        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; }, trace(on) { const t = glr.trace; glr.trace = on ? [] : null; return t; }, lvDiag(on) { const t = rt.lvDiag; rt.lvDiagOn = !!on; rt.lvDiag = []; return t; } }; } catch (e) { /* 只是診斷 */ }
         // 要求重畫：記下「執行時有畫地圖」的那個 rAF 回呼，之後再排一次。
         // 腳本是 document-start，Google 拿到的就是包過的這個 rAF。
         const raf = w.requestAnimationFrame;
@@ -3616,6 +3616,18 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         if (!c.mask) { rt.count('notRoute'); lap('skip'); return 'skip'; }
         const e = routeLevelBuf(gl, off, sub, n, c.k, sc, geo, c.mask);
         lap('levels');
+        if (rt.lvDiagOn) { try {   // 診斷（rr-dev）：每次繪製的級數分佈、快取的 k 跟實際 k
+            const kNow = Array.from(gl.getUniform(prog, L.k));
+            if (!rt.bufIds) rt.bufIds = new WeakMap();
+            if (!rt.bufIds.has(vbuf)) rt.bufIds.set(vbuf, rt.bufIds.n = (rt.bufIds.n || 0) + 1);
+            const lv = levelsOfPoints(sc, geo), hist = {};
+            let neg = 0;
+            for (let i = 0; i < n; i++) { if (e.idx[i] < 0) neg++; else { const v = lv[e.idx[i]]; hist[v] = (hist[v] || 0) + 1; } }
+            rt.lvDiag.push({ f: rt.frameNo, off, buf: rt.bufIds.get(vbuf), ver: sub.ver, n, fb: !!gl.__rrFb,
+                kSame: kNow.every((v, i) => Math.abs(v - c.k[i]) < 1e-9), kNow, kC: c.k, neg, hist,
+                idx: [e.idx[0], e.idx[n >> 1], e.idx[n - 1]], start: e.start });
+            if (rt.lvDiag.length > 400) rt.lvDiag.shift();
+        } catch (er) { rt.lvDiag.push({ err: String(er) }); } }
         rt.batches.set(off, { n, k: c.k, mask: c.mask, frame: rt.frameNo, buf: vbuf });
         routeUniforms(gl, L, sc.pal);
         lap('uniforms');
