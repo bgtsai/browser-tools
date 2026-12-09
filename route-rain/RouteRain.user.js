@@ -3475,14 +3475,32 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             if (t === this.ARRAY_BUFFER) { ab = b; this.__rrAb = b; }
             return o.bindBuffer.apply(this, arguments);
         };
+        // 整個緩衝重新配置／重寫（bufferData）：這個緩衝先前記的內容全部作廢；有給資料就當成從 0 開始的一段記下
+        const oBd = P.bufferData;
+        P.bufferData = function (t, data) {
+            try {
+                if (t === this.ARRAY_BUFFER && rt.subs.has(ab)) rt.subs.delete(ab);
+                if (!rt.broken && t === this.ARRAY_BUFFER && data && typeof data === 'object' && data.byteLength && data.byteLength % 20 === 0 &&
+                    data.byteLength <= RT_MAX_COPY && visible(this)) {
+                    const m = new Map(); rt.subs.set(ab, m);
+                    m.set(0, { ver: ++rt.ver, bytes: new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength).slice() });
+                }
+            } catch (e) { /* 只是記錄 */ }
+            return oBd.apply(this, arguments);
+        };
         P.bufferSubData = function (t, off, data) {
             const t0 = performance.now();
             try {
+                // 不管這次要不要記，被覆寫的範圍先作廢（大段或混了別的資料的上傳不記，但也會蓋掉舊紀錄）
+                const mOld = t === this.ARRAY_BUFFER && data && data.byteLength ? rt.subs.get(ab) : null;
+                if (mOld) { const e2 = off + data.byteLength; for (const [o2, r2] of mOld) if (o2 < e2 && o2 + r2.bytes.byteLength > off) mOld.delete(o2); }
                 if (!rt.broken && t === this.ARRAY_BUFFER && data && data.byteLength && data.byteLength % 20 === 0 &&
                     data.byteLength <= RT_MAX_COPY && visible(this)) {
                     // 依緩衝分開記：Google 有好幾個緩衝，offset 會重複（v1.9.2 實機：拿到別的緩衝的資料、認不出路線）
                     let m = rt.subs.get(ab);
                     if (!m) { m = new Map(); rt.subs.set(ab, m); }
+                    // 這段被覆寫了：跟它重疊的舊紀錄都作廢。只用起點當 key 的話，起點不同、範圍重疊的舊資料會留著，
+                    // 之後繪製找到的是舊內容（2026-12-09 雲端實測：畫的是路線、讀到的卻是同一位置先前的道路 → 路線沒換色、溪流反而被塗色）
                     m.set(off, { ver: ++rt.ver, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice() });
                     if (m.size > 2000) m.delete(m.keys().next().value);
                 }
