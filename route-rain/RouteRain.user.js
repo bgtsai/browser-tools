@@ -3629,7 +3629,10 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             const lv = levelsOfPoints(sc, geo), hist = {};
             let neg = 0;
             for (let i = 0; i < n; i++) { if (e.idx[i] < 0) neg++; else { const v = lv[e.idx[i]]; hist[v] = (hist[v] || 0) + 1; } }
-            rt.lvDiag.push({ f: rt.frameNo, off, buf: rt.bufIds.get(vbuf), ver: sub.ver, n, fb: !!gl.__rrFb,
+            const m2 = routeMask(sub.bytes, n, kNow, geo, null, routeStyle(gl, prog, L));
+            let t1 = 0, t2 = 0, diff = 0;
+            for (let i = 0; i < n; i++) { const a1 = c.mask && c.mask[i] ? 1 : 0, a2 = m2 && m2[i] ? 1 : 0; t1 += a1; t2 += a2; if (a1 !== a2) diff++; }
+            rt.lvDiag.push({ t1, t2, diff, f: rt.frameNo, off, buf: rt.bufIds.get(vbuf), ver: sub.ver, n, fb: !!gl.__rrFb,
                 kSame: kNow.every((v, i) => Math.abs(v - c.k[i]) < 1e-9), kNow, kC: c.k, neg, hist,
                 idx: [e.idx[0], e.idx[n >> 1], e.idx[n - 1]], start: e.start });
             if (rt.lvDiag.length > 400) rt.lvDiag.shift();
