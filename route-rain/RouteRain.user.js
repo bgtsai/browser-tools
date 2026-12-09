@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.13.4
+// @version      1.14.0
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -66,15 +66,18 @@
     // 標頭各層的 y。整點圓 18、15 分小點 4 都是偶數，軸線也取 2px，
     // 圓心才會落在線的正中、而且左右也對得上 12px 色塊的中心（03 第④節奇偶數原則）。
     // mockup 的軸線 1px、小點 3px 會落在半像素，這裡各加 1px。
-    const PIN_Y_PX = 1;                        // 已釘住那一欄的 ▼
-    const SUM_Y_PX = 12;                       // 「沿路最濕」摘要條
-    const SUM_H_PX = 8;
-    const AXIS_Y_PX = 34;                      // 時間軸線（2px 高，中心在 35）
+    const PIN_Y_PX = 1;                        // 已釘住那一欄的 ▼（高 8，到 9）
+    // 欄框上緣離「沿路最濕」留這麼多（v1.14.0 使用者要求：框不要剛好貼著摘要格，上面留呼吸空間）
+    const COLBOX_TOP_GAP_PX = 4;
+    const SUM_Y_PX = 15;                       // 「沿路最濕」摘要格：欄框上緣 11＝▼ 下緣 9＋2
+    const SUM_H_PX = 11;                       // v1.14.0 改成跟格子一樣的圓角正方形（CELL_PX）
+    const AXIS_Y_PX = 38;                      // 時間軸線（2px 高，中心在 39；整點圓 29～49，離摘要格 3px）
     const HOUR_DOT_PX = 20;                    // 整點圓（含白圈；18 時兩位數字只剩約 14 px 寬太擠）
     const HOUR_RING_PX = 2;                    // 整點圓外的白圈
     const QUARTER_DOT_PX = 4;                  // 15 分小點
-    const HEAD_H_PX = 52;                      // 標頭總高（sticky）
+    const HEAD_H_PX = 56;                      // 標頭總高（sticky）
     const GRID_BOTTOM_PAD_PX = 8;              // 最後一列下方的留白
+    const END_ROW_H_PX = 28;                   // 最底下「下面沒有資料了」那一行（捲到底時看得出是到底了，不是卡住）
     const COLBOX_PAD_PX = 2;                   // 欄框比色塊每邊多出的寬度
 
     // 地圖上的路線色帶：每段外框用該級的外框色（v1.5.0 起不再墊 Google 藍外框，
@@ -1969,14 +1972,14 @@ ${field('API 授權碼',
 /* 標頭左側那格：sticky 疊在標頭的 sticky 裡，橫捲時也留在左邊 */
 .${P}-corner{position:sticky;left:0;z-index:3;width:${LABEL_W_PX}px;flex:0 0 ${LABEL_W_PX}px;height:100%;
   background:#fff;padding:0 8px 0 16px}
-.${P}-sumlab{position:absolute;left:16px;top:${SUM_Y_PX + SUM_H_PX / 2 - 8}px;height:16px;line-height:16px;
+.${P}-sumlab{position:absolute;left:16px;top:${Math.floor(SUM_Y_PX + (SUM_H_PX - 16) / 2)}px;height:16px;line-height:16px;
   font-size:11px;color:#80868b}
 .${P}-prog{position:absolute;left:16px;top:${AXIS_Y_PX + 1 - 8}px;height:16px;line-height:16px;
   font-size:11px;color:#80868b;font-variant-numeric:tabular-nums;transition:opacity .5s ease}
 .${P}-prog.${P}-done{opacity:0}
 .${P}-marks{position:absolute;left:0;top:0;height:100%}
-.${P}-sum{position:absolute;top:${SUM_Y_PX}px;width:${CELL_PX}px;height:${SUM_H_PX}px;border-radius:1px;
-  box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.${P}-sum{position:absolute;top:${SUM_Y_PX}px;width:${CELL_PX}px;height:${SUM_H_PX}px;border-radius:2px;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
 .${P}-axis{position:absolute;top:${AXIS_Y_PX}px;height:2px;background:#dadce0}
 .${P}-hour{position:absolute;top:${AXIS_Y_PX + 1 - HOUR_DOT_PX / 2}px;width:${HOUR_DOT_PX}px;height:${HOUR_DOT_PX}px;
   box-sizing:border-box;border-radius:50%;background:var(--${P}-hour);border:${HOUR_RING_PX}px solid #fff;
@@ -2001,10 +2004,12 @@ ${field('API 授權碼',
    否則接縫會多出一道橫向的光 */
 .${P}-cbh,.${P}-cbr{position:absolute;width:${CELL_PX + COLBOX_PAD_PX * 2}px;box-sizing:border-box;
   border:1px solid #202124;box-shadow:0 0 8px 2px rgba(32,33,36,.6);pointer-events:none;display:none;z-index:3}
-.${P}-cbh{top:${SUM_Y_PX - COLBOX_PAD_PX}px;bottom:0;border-bottom:0;border-radius:3px 3px 0 0;
+.${P}-cbh{top:${SUM_Y_PX - COLBOX_TOP_GAP_PX}px;bottom:0;border-bottom:0;border-radius:3px 3px 0 0;
   clip-path:inset(-12px -12px 0 -12px)}
 .${P}-cbr{top:0;border-top:0;border-radius:0 0 3px 3px;clip-path:inset(0 -12px -12px -12px)}
 .${P}-cbh.${P}-hov,.${P}-cbr.${P}-hov{border-color:#1a73e8;box-shadow:0 0 8px 2px rgba(26,115,232,.6);z-index:4}
+.${P}-end{position:sticky;left:0;width:${LABEL_W_PX + 220}px;height:${END_ROW_H_PX}px;line-height:${END_ROW_H_PX}px;
+  padding-left:16px;font-size:11px;color:#9aa0a6}
 .${P}-msg{padding:12px 16px;font-size:13px;color:#3c4043;line-height:1.7;white-space:pre-wrap}
 .${P}-msg b{color:#1a73e8}
 /* ⓘ 點開的說明：圖例與資料來源 */
@@ -2374,6 +2379,18 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         const panel = document.createElement('div');
         panel.id = P + '-panel';
         panel.className = P + '-panel';
+        // 滑鼠在面板上 → 地圖上的路線改畫粗色帶（光暈＋掃描線）；離開 → 只換色
+        const setEmph = on => {
+            if (rt.emph === on) return;
+            rt.emph = on;
+            try {
+                // 離開面板：之前頂著的粗 SVG 色帶立刻收掉（地圖靜止時 Google 不一定馬上重畫，不收會一直留著）
+                if (!on && rt.everOk && glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }
+                glRequestRedraw();
+            } catch (e) { /* 只影響重畫時機 */ }
+        };
+        panel.addEventListener('pointerenter', () => setEmph(true));
+        panel.addEventListener('pointerleave', () => setEmph(false));
         panel.innerHTML =
             `<div class="${P}-grip" title="拖拉調整高度"></div>` +
             `<div class="${P}-title">` +
@@ -2437,7 +2454,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     function contentHeight() {
         const v = state.view;
         if (!v) return PANEL_DEFAULT_H_PX;
-        return PANEL_TITLE_H_PX + HEAD_H_PX + v.nodes.length * ROW_PITCH_PX + GRID_BOTTOM_PAD_PX +
+        return PANEL_TITLE_H_PX + HEAD_H_PX + v.nodes.length * ROW_PITCH_PX + END_ROW_H_PX + GRID_BOTTOM_PAD_PX +
             (v.scrollbarH || 0);
     }
 
@@ -2932,7 +2949,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         });
         parts.push(`<div class="${P}-cbr ${P}-pinbox" style="height:${rowsH + COLBOX_PAD_PX}px"></div>` +
             `<div class="${P}-cbr ${P}-hov" style="height:${rowsH + COLBOX_PAD_PX}px"></div>`);
-        parts.push('</div></div></div>');
+        parts.push(`</div><div class="${P}-end">下面沒有資料了</div></div></div>`);
         wrap.innerHTML = parts.join('');
 
         const scroll = wrap.querySelector('.' + P + '-scroll');
@@ -3292,7 +3309,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                         injected = true;
                         try {
                             let m = rt.overlayMode();
-                            if (m === 'redraw') { let ok = false; try { ok = routeRedraw(this); } catch (e2) { rt.env = null; warn('重畫路線：' + e2.message); } m = ok ? 'marker' : 'all'; }
+                            if (m === 'redraw') { let ok = false; try { ok = routeRedraw(this); } catch (e2) { rt.env = null; warn('重畫路線：' + e2.message); } m = ok || rt.everOk ? 'marker' : 'all'; }
                             glInject(this, m);
                         } catch (err) { glBreak('注入：' + err.message); }
                     }
@@ -3380,7 +3397,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     const RT_STENCIL_BIT = 0x80;       // 光暈「每個像素只畫一次」借用的模板位元（畫完清掉）
     const RT_MAX_COPY = 400000;        // 只複製這麼大以內的上傳（路線一次幾 KB；圖磚也會經過）
     const rt = {
-        curSig: '', glowDone: false, colorOk: true, routeDraws: 0, broken: '', glowBroken: '',
+        curSig: '', glowDone: false, colorOk: true, routeDraws: 0, broken: '', glowBroken: '', emph: false, everOk: false,
         subs: new Map(),                // 上傳的 offset → { bytes, ver }
         slices: new Map(),              // 繪製的 offset → 找到的那一段（快取）
         cls: new Map(),                 // offset → { ver, geo, k, mask }（mask：每段線段是不是我們的路線，null＝整批都不是）
@@ -3407,12 +3424,22 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                 this.patched && glEnsure(gl);
         },
         overlayMode() {
-            if (this.routeDraws > 0 && this.colorOk) { this.cacheScene = glr.scene; return 'marker'; }
+            // v1.14.0：滑鼠在底部面板上（含收合成一條時）＝整條蓋上粗色帶（光暈＋掃描線），方便對照格子；
+            // 不在面板上＝只換 Google 路線的顏色，粗細跟 Google 一樣，不畫粗色帶
+            if (this.emph) { if (this.routeDraws > 0 && this.colorOk) this.cacheScene = glr.scene; return 'all'; }
+            if (this.routeDraws > 0 && this.colorOk) {
+                this.cacheScene = glr.scene;
+                // 第一次換色成功：開面板時用來頂著的粗 SVG 色帶收掉
+                if (!this.everOk) { this.everOk = true; if (glr.svgHold) { glr.svgHold = false; setTimeout(clearSvgRibbon, 0); } }
+                return 'marker';
+            }
             // 靜止幀（只貼快取底圖）：快取裡的路線已經是這份色帶的顏色 → 只畫標記點；
             // 色帶換了（例如指到別欄）但 Google 還沒重畫 → 整條蓋上去頂著
             if (this.routeDraws === 0 && this.cacheScene && this.cacheScene === glr.scene) return 'marker';
             // 色帶換了但 Google 沒重畫（靜止）：用 Google 的路線程式自己重畫，形狀粗細跟 Google 一樣
-            return this.routeDraws === 0 && this.env ? 'redraw' : 'all';
+            if (this.routeDraws === 0 && this.env) return 'redraw';
+            // 換色成功過（只是這一幀沒跟上）就不整條蓋粗色帶，免得縮放時一閃一閃；從沒成功過（換色失效）才用粗色帶頂著
+            return this.everOk ? 'marker' : 'all';
         },
         count(w) { this.why[w] = (this.why[w] || 0) + 1; },
     };
@@ -3426,14 +3453,57 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             try {
                 const st = rt.style;
                 if (st && visible(this)) {
-                    const t = this.getParameter(this.TEXTURE_BINDING_2D);
+                    const tt = this.__rrTex, act = this.__rrAct === undefined ? this.TEXTURE0 : this.__rrAct;
+                    const t = tt && act in tt ? tt[act] : this.getParameter(this.TEXTURE_BINDING_2D);
                     if (t === st.tg || t === st.te) st.dirty = true;
                 }
             } catch (e) { /* 只是記錄 */ }
             pf('texTouched', t0);
         };
+        // 樣式貼圖被局部改寫（texSubImage2D 帶 RGBA 位元組陣列）：直接把同一塊資料抄進我們的副本，不必整張 readPixels 重讀
+        // （整張重讀在縮放時一輪約 55 次、占判斷時間九成，v1.14.0 雲端量）。抄不了的形式才標 dirty 整張重讀
+        const texPatched = function (args) {
+            const st = rt.style;
+            if (!st) return;
+            // 目前綁的貼圖用我們自己記的（bindTexture／activeTexture 掛勾），不問 GPU：getParameter 是同步的，
+            // Google 縮放時每秒上百次 texSubImage2D（圖磚、字形），每次問一下累計就好幾秒（v1.14.0 雲端量）
+            const tt = this.__rrTex, act = this.__rrAct === undefined ? this.TEXTURE0 : this.__rrAct;
+            const t = tt && act in tt ? tt[act] : this.getParameter(this.TEXTURE_BINDING_2D);
+            if ((t !== st.tg && t !== st.te) || !visible(this)) return;
+            const isG = t === st.tg, isE = t === st.te;
+            if (!isG && !isE) return;
+            const [target, level, x, y, w, h, format, type, px] = args;
+            const W = isG ? st.gw : st.ew, H = isG ? st.gh : st.eh, dst = isG ? st.G : st.E;
+            if (args.length !== 9 || target !== this.TEXTURE_2D || level !== 0 || format !== this.RGBA ||
+                type !== this.UNSIGNED_BYTE || !(px instanceof Uint8Array) || px.length < w * h * 4 ||
+                x < 0 || y < 0 || x + w > W || y + h > H || this.__rrFlipY) { st.dirty = true; return; }
+            for (let r = 0; r < h; r++) dst.set(px.subarray(r * w * 4, (r + 1) * w * 4), ((y + r) * W + x) * 4);
+            // 只有已經查過的樣式真的變了才每批重判（Google 縮放時常補新樣式，舊的大多不動；每次都重判會比整張重讀還慢）
+            let changed = false;
+            for (const [key, pOld] of rt.pairs) {
+                const kx = key >>> 16, ky = key & 65535;
+                // 先用座標篩掉沒被這次改到的樣式，只有可能變的才重組顏色字串（每秒上百次，逐一重算太慢）
+                if (isG) { if (kx < x || kx >= x + w || ky < y || ky >= y + h) continue; }
+                else {
+                    if (kx >= st.gw || ky >= st.gh) continue;
+                    const i = (ky * st.gw + kx) * 4, ppx = st.G[i + 1] + st.G[i + 2] * 256, r7 = 18 * st.G[i + 3] + 7;
+                    if (ppx < x || ppx >= x + w || ((r7 < y || r7 >= y + h) && (r7 + 3 < y || r7 + 3 >= y + h))) continue;
+                }
+                const pNew = stylePairAt(st, kx, ky);
+                if (pNew !== pOld) { rt.pairs.set(key, pNew); changed = true; }
+            }
+            if (changed) rt.styleVer++;
+        };
         P.texImage2D = function () { texTouched.call(this); return o.texImage2D.apply(this, arguments); };
-        P.texSubImage2D = function () { texTouched.call(this); return o.texSubImage2D.apply(this, arguments); };
+        P.texSubImage2D = function () {
+            const t0 = performance.now();
+            try { texPatched.call(this, arguments); } catch (e) { try { if (rt.style) rt.style.dirty = true; } catch (e2) { /* 只是記錄 */ } }
+            pf('texSubPatch', t0);
+            return o.texSubImage2D.apply(this, arguments);
+        };
+        // UNPACK_FLIP_Y 開著時上傳的列順序是反的，抄的位置會錯 → 那種情況改回整張重讀
+        const oPs = P.pixelStorei;
+        P.pixelStorei = function (pn, v) { if (pn === this.UNPACK_FLIP_Y_WEBGL) this.__rrFlipY = !!v; return oPs.apply(this, arguments); };
         const orig = new WeakMap();      // shader → 原始碼（改寫失敗時改回）
         let ab = null;
         P.shaderSource = function (sh, src) {
@@ -3641,10 +3711,8 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         if (!rt.glowDone && !gl.__rrFb) {
             rt.glowDone = true;
             try { captureRouteEnv(gl, ext, draw, prog, L, mode, count); } catch (err) { rt.env = null; }
-            if (!rt.glowBroken) {
-                try { routeGlow(gl, ext, draw, prog, L, mode, count); }
-                catch (err) { rt.glowBroken = err.message; warn('光暈停用：' + err.message); }
-            }
+            // v1.14.0 起不再替 Google 的路線畫光暈：滑鼠不在面板上只換顏色、粗細跟 Google 一樣；
+            // 在面板上時整條蓋上我們自己的粗色帶（本身就有光暈＋掃描線）。縮放時光暈常只跟上部分批次 → 一小段粗線閃一下（使用者回報）
         }
         lap('glow');
         const saved = gl.__rrAb !== undefined ? gl.__rrAb : gl.getParameter(gl.ARRAY_BUFFER_BINDING);
@@ -3825,10 +3893,6 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             camSaved = { l: gl.getUniform(E.prog, U.l), m: gl.getUniform(E.prog, U.m), n: gl.getUniform(E.prog, U.n), p: gl.getUniform(E.prog, U.p) };
             gl.uniform3fv(U.l, cam.hi); gl.uniform3fv(U.m, cam.lo);
             glr.orig.uniformMatrix4fv.call(gl, U.n, false, cam.M); glr.orig.uniform1f.call(gl, U.p, cam.S);
-            if (!rt.glowBroken) {
-                try { drawRouteBatches(gl, E.ext, E.draw, E.prog, E.L, E.mode, E.count, 2); }
-                catch (err) { rt.glowBroken = err.message; }
-            }
             gl.enable(gl.BLEND);
             gl.blendEquation(gl.FUNC_ADD);
             gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -3957,12 +4021,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                     const key = x * 65536 + y;
                     let p = rt.pairs.get(key);
                     if (p !== undefined) return p;
-                    p = null;
-                    if (x < st.gw && y < st.gh) {
-                        const i = (y * st.gw + x) * 4, px = st.G[i + 1] + st.G[i + 2] * 256, py = st.G[i + 3];
-                        const row = r => { const j = ((18 * py + r) * st.ew + px) * 4; return st.E.slice(j, j + 4).join('.'); };
-                        if (px < st.ew && 18 * py + 10 < st.eh) p = row(7) + '/' + row(10);
-                    }
+                    p = stylePairAt(st, x, y);
                     rt.pairs.set(key, p);
                     return p;
                 },
@@ -3976,6 +4035,15 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     }
 
     /** 把一張貼圖整張讀出來（掛到暫時的 framebuffer 上 readPixels；畫面的 framebuffer 綁定會還原） */
+    /** 樣式 (x,y) 在貼圖副本裡的「本體色/外框色」（同 shader：g 的像素 → e 第 18·P.y＋7、＋10 列） */
+    function stylePairAt(st, x, y) {
+        if (!(x < st.gw && y < st.gh)) return null;
+        const i = (y * st.gw + x) * 4, px = st.G[i + 1] + st.G[i + 2] * 256, py = st.G[i + 3];
+        if (!(px < st.ew && 18 * py + 10 < st.eh)) return null;
+        const row = r => { const j = ((18 * py + r) * st.ew + px) * 4; return st.E.slice(j, j + 4).join('.'); };
+        return row(7) + '/' + row(10);
+    }
+
     function readTex(gl, tex, w, h) {
         if (!tex || !(w > 0) || !(h > 0)) return null;
         const prev = gl.getParameter(gl.FRAMEBUFFER_BINDING), fb = gl.createFramebuffer();
@@ -4424,6 +4492,8 @@ void main(){
             clearTimeout(glr.holdTimer);
             glr.holdTimer = setTimeout(() => {
                 if (glr.frame !== before || !state.active) return;
+                // 滑鼠不在面板上、而且換色成功過：不拿粗的 SVG 色帶頂著（使用者要平常只看到換色、跟 Google 一樣粗）
+                if (!rt.emph && rt.everOk) return;
                 glr.svgHold = true;
                 drawSvgRibbon();
             }, GL_REDRAW_WAIT_MS);

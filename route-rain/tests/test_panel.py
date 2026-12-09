@@ -44,8 +44,13 @@ def run(engine, pw):
 
     pr = R('#rr-panel')
     check('面板貼左下、寬＝視窗−64', pr[0] == 0 and pr[2] == 1512 - 64 and abs(pr[1] + pr[3] - 888) < 0.5, pr)
-    # 11 列全放得下：40＋52＋11×14＋8 ＝ 254 < 288，高度＝內容高
-    check('內容放得下時高度＝內容高 254', abs(pr[3] - 254) < 0.5, pr[3])
+    # 11 列全放得下：40＋56＋11×14＋28（「下面沒有資料了」）＋8 ＝ 286 < 288，高度＝內容高
+    check('內容放得下時高度＝內容高 286', abs(pr[3] - 286) < 0.5, pr[3])
+    # v1.14.0：摘要格＝圓角正方形（跟格子一樣）、欄框上緣離摘要格 4px、最底下有「下面沒有資料了」
+    sm = pg.evaluate("(() => { const s = document.querySelector('.rr-sum'), c = document.querySelector('.rr-c'); const a = s.getBoundingClientRect(), b = c.getBoundingClientRect(); return [a.width, a.height, getComputedStyle(s).borderRadius, b.width, b.height, getComputedStyle(c).borderRadius]; })()")
+    check('摘要格跟格子一樣是圓角正方形', sm[0] == sm[3] and sm[1] == sm[4] and sm[2] == sm[5] and sm[0] == sm[1], sm)
+    en = pg.evaluate("(() => { const e = document.querySelector('.rr-end'), r = document.querySelector('.rr-rows'); return e ? [e.textContent, Math.round(e.getBoundingClientRect().top - r.getBoundingClientRect().bottom)] : null; })()")
+    check('最底下有「下面沒有資料了」、緊接在最後一列下面', en and en[0] == '下面沒有資料了' and en[1] == 0, en)
     cells = pg.evaluate("[...document.querySelectorAll('.rr-row')[0].querySelectorAll('.rr-c')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width]; })")
     check('每列 96 格', len(cells) == 96, len(cells))
     lefts = [c[0] for c in cells]
@@ -136,6 +141,8 @@ def run(engine, pw):
     pin = R('.rr-cbr.rr-pinbox')
     piv = R('.rr-pin')
     check('點一下釘住：深框＋▼ 在那一欄', abs(pin[0] - (140 + 68*14 - 2)) < 0.01 and abs(piv[0] - (140 + 68*14)) < 0.01, (pin, piv))
+    hb = R('.rr-cbh.rr-pinbox'); sm1 = R('.rr-sum')
+    check('欄框上緣離摘要格留 4px、▼ 在欄框上面不重疊', abs((sm1[1] - hb[1]) - 4) < 0.5 and piv[1] + piv[3] <= hb[1] + 0.5, (hb, sm1, piv))
     check('滑鼠移開後顯示釘住的那一欄', pg.text_content('.rr-sel') == '14:30 出發 → 14:44 抵達', pg.text_content('.rr-sel'))
     check('藍框收起', pg.evaluate("document.querySelector('.rr-cbr.rr-hov').style.display") == 'none')
     shot('3_pinned')
@@ -161,7 +168,7 @@ def run(engine, pw):
     check('收合：只剩 40px 標題列、按鈕字改〔展開〕', pr2[3] == 40 and pg.text_content('[data-rr-act="collapse"]') == '展開' and abs(pr2[1] + 40 - 888) < 0.5, pr2)
     shot('5_collapsed')
     pg.click('[data-rr-act="collapse"]')
-    check('展開回原高度', abs(R("#rr-panel")[3] - 254) < 0.5)
+    check('展開回原高度', abs(R("#rr-panel")[3] - 286) < 0.5)
 
     # 拖拉高度：往下拉變矮、存起來；放不下時可以上下捲
     gr = R('.rr-grip')
@@ -169,14 +176,14 @@ def run(engine, pw):
     pg.mouse.move(gx, gy); pg.mouse.down(); pg.mouse.move(gx, gy + 100, steps=5); pg.mouse.up()
     h = R('#rr-panel')[3]
     saved = pg.evaluate("window.__gm.panelHeight")
-    check('拖拉把手往下 100px → 變矮並記住', abs(h - 154) < 0.5 and saved == 154, (h, saved))
+    check('拖拉把手往下 100px → 變矮並記住', abs(h - 186) < 0.5 and saved == 186, (h, saved))
     sc = pg.evaluate("(() => { const s = document.querySelector('.rr-scroll'); s.scrollTop = 1000; return [s.scrollTop, s.scrollHeight, s.clientHeight]; })()")
     check('放不下時可以上下捲', sc[0] > 0, sc)
     hd = R('.rr-head'); sb = R('.rr-scroll')
     check('捲動後標頭留在上方', abs(hd[1] - sb[1]) < 0.5, (hd, sb))
     shot('6_short_scrolled')
     pg.mouse.move(gx, gy + 100); pg.mouse.down(); pg.mouse.move(gx, 0, steps=5); pg.mouse.up()
-    check('往上拉到頂：高度停在內容高、記成「全放」', abs(R('#rr-panel')[3] - 254) < 0.5 and pg.evaluate("window.__gm.panelHeight") == 99999, (R('#rr-panel')[3], pg.evaluate("window.__gm.panelHeight")))
+    check('往上拉到頂：高度停在內容高、記成「全放」', abs(R('#rr-panel')[3] - 286) < 0.5 and pg.evaluate("window.__gm.panelHeight") == 99999, (R('#rr-panel')[3], pg.evaluate("window.__gm.panelHeight")))
 
     # 視窗變窄：橫向捲動，捲軸不蓋到最後一列
     pg.set_viewport_size({'width': 1000, 'height': 888})
