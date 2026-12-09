@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.14.0
+// @version      1.14.1
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -98,6 +98,7 @@
     const RIBBON_SCAN_ALPHA = 0.28;
     const RIBBON_MIN_STEP_PX = 2;              // 投影後離上一點不到這麼遠就略過，點數少一個量級
     const RIBBON_FADE_MS = 150;                // 地圖一被操作就淡出
+    const MOVE_SETTLE_MS = 300;                // 地圖停下這麼久沒再動，才算移動結束（粗色帶可以開回來）
     // 拖動中網址的 @ 不更新，放開約 0.5 秒才更新（12 第④節實測）：
     // 最後一次操作後至少等這麼久，而且連續兩次輪詢網址都沒變，才重畫
     const RIBBON_IDLE_MS = 700;
@@ -2379,18 +2380,9 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         const panel = document.createElement('div');
         panel.id = P + '-panel';
         panel.className = P + '-panel';
-        // 滑鼠在面板上 → 地圖上的路線改畫粗色帶（光暈＋掃描線）；離開 → 只換色
-        const setEmph = on => {
-            if (rt.emph === on) return;
-            rt.emph = on;
-            try {
-                // 離開面板：之前頂著的粗 SVG 色帶立刻收掉（地圖靜止時 Google 不一定馬上重畫，不收會一直留著）
-                if (!on && rt.everOk && glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }
-                glRequestRedraw();
-            } catch (e) { /* 只影響重畫時機 */ }
-        };
-        panel.addEventListener('pointerenter', () => setEmph(true));
-        panel.addEventListener('pointerleave', () => setEmph(false));
+        // 滑鼠在面板上 → 地圖上的路線改畫粗色帶（光暈＋掃描線）；離開 → 只換色（地圖移動中一律只換色，見 markMapMoving）
+        panel.addEventListener('pointerenter', () => { rt.hover = true; updateEmph(); });
+        panel.addEventListener('pointerleave', () => { rt.hover = false; updateEmph(); });
         panel.innerHTML =
             `<div class="${P}-grip" title="拖拉調整高度"></div>` +
             `<div class="${P}-title">` +
@@ -3351,7 +3343,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         track('colorMask', (r, g, b, a) => { glr.cm = [r, g, b, a]; });
         track('depthMask', m => { glr.dm = m; });
         armRouteHook(P, visible);
-        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; }, trace(on) { const t = glr.trace; glr.trace = on ? [] : null; return t; } }; } catch (e) { /* 只是診斷 */ }
+        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss, hover: rt.hover, moving: rt.moving, emph: rt.emph, everOk: rt.everOk }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; }, trace(on) { const t = glr.trace; glr.trace = on ? [] : null; return t; } }; } catch (e) { /* 只是診斷 */ }
         // 要求重畫：記下「執行時有畫地圖」的那個 rAF 回呼，之後再排一次。
         // 腳本是 document-start，Google 拿到的就是包過的這個 rAF。
         const raf = w.requestAnimationFrame;
@@ -3397,7 +3389,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     const RT_STENCIL_BIT = 0x80;       // 光暈「每個像素只畫一次」借用的模板位元（畫完清掉）
     const RT_MAX_COPY = 400000;        // 只複製這麼大以內的上傳（路線一次幾 KB；圖磚也會經過）
     const rt = {
-        curSig: '', glowDone: false, colorOk: true, routeDraws: 0, broken: '', glowBroken: '', emph: false, everOk: false,
+        curSig: '', glowDone: false, colorOk: true, routeDraws: 0, broken: '', glowBroken: '', emph: false, everOk: false, hover: false, moving: false, moveTimer: 0, lastCam: null,
         subs: new Map(),                // 上傳的 offset → { bytes, ver }
         slices: new Map(),              // 繪製的 offset → 找到的那一段（快取）
         cls: new Map(),                 // offset → { ver, geo, k, mask }（mask：每段線段是不是我們的路線，null＝整批都不是）
@@ -4222,6 +4214,12 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     /** 在 Google 畫文字之前畫我們的色帶；所有改過的 GL 狀態都還原 */
     function glInject(gl, mode = 'all') {
         const cam = glr.cam;
+        // 只比畫到螢幕上的那幾幀：Google 載圖磚時會用別的相機畫進暫存畫布（framebuffer），拿來比會誤判成地圖在動
+        if (cam && !gl.__rrFb) {
+            const lc = rt.lastCam;
+            if (lc && (lc.cx !== cam.cx || lc.cy !== cam.cy || lc.S !== cam.S)) markMapMoving();
+            rt.lastCam = cam;
+        }
         glr.frame++;
         glr.injectedAt = performance.now();
         if (glr.svgHold) { glr.svgHold = false; setTimeout(clearSvgRibbon, 0); }
@@ -4479,6 +4477,31 @@ void main(){
     }
 
     /** 要 Google 重畫一幀（色帶內容變了但地圖沒動時）；等不到就先用 SVG 頂著 */
+    /**
+     * 粗色帶要不要畫＝滑鼠在面板上、而且地圖沒在移動（v1.14.1 使用者要求：縮放、飛到某點的過程中只換色，
+     * 停下來、滑鼠還在面板上才再顯示光暈＋掃描線）
+     */
+    function updateEmph() {
+        const on = !!rt.hover && !rt.moving;
+        if (rt.emph === on) return;
+        rt.emph = on;
+        try {
+            // 收掉之前頂著的粗 SVG 色帶（地圖靜止時 Google 不一定馬上重畫，不收會一直留著）
+            if (!on && rt.everOk && glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }
+            glRequestRedraw();
+            // Google 剛畫過時 glRequestRedraw 會略過（等它自然的下一幀）；地圖剛停下常常就沒有下一幀了 → 補請一次
+            const f0 = glr.frame;
+            setTimeout(() => { if (glr.frame === f0) glRequestRedraw(); }, GL_BUSY_MS + 50);
+        } catch (e) { /* 只影響重畫時機 */ }
+    }
+
+    /** 地圖開始／仍在移動：粗色帶先關，停下 MOVE_SETTLE_MS 後才依滑鼠位置決定要不要開回來 */
+    function markMapMoving() {
+        clearTimeout(rt.moveTimer);
+        rt.moveTimer = setTimeout(() => { rt.moving = false; updateEmph(); }, MOVE_SETTLE_MS);
+        if (!rt.moving) { rt.moving = true; updateEmph(); }
+    }
+
     function glRequestRedraw() {
         // 同一幀只請一次；Google 最近才自己畫過（地圖在動）就不請——它下一幀自然會畫新內容。
         // 在 Google 自己的幀之外多叫它畫，會讓它的縮放動畫走太快、定位跑掉（v1.6.0 實機）。
@@ -5000,6 +5023,7 @@ void main(){
      * 成功（動畫跑完）回 true；拿不到實例或出錯回 false（呼叫端退回舊做法）。
      */
     async function nativeFlyTo(lat, lon, zoom) {
+        markMapMoving();   // 飛之前先把粗色帶關掉
         if (nativeCam.broken) return false;
         armNativeCamera();
         // 實例要等 Google 畫下一幀才拿得到（載入時早就包好，通常已經有了）；還沒有就最多等 1 秒
