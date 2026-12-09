@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.13.2
+// @version      1.13.3
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -3888,12 +3888,15 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     // 不能「邊用邊學」：v1.11.0～1.11.1 用投票學，只有替代路線的批次裡「最深」的就是替代色，被學進去、三條全塗。
     const SEL_HUE_GAP = 50;
     const SEL_MAX_LUM = 45;           // 選中 15～28、替代約 70，取中間
+    // 本體色要看得見才算：17 級山上溪流、小路的樣式本體是 #0e0158 但透明（a＝0，只畫外框），色調亮度都像選中路線
+    // （2026-12-09 實機：點格子飛到 17 級，這類組 63 組被當成路線、整片塗成雨勢色）。選中路線 a＝255
+    const SEL_MIN_ALPHA = 128;
     const RT_COLOR_MISS_MAX = 20;     // 幾何判斷像路線、但顏色一次都沒對上的組累積這麼多 → Google 換配色了，退回幾何判斷並在 ⓘ 警告
 
     /** 「r.g.b.a/r.g.b.a」（本體/外框）的本體色是不是選中路線的顏色 */
     function isSelFill(pair) {
-        const [r, g, b] = pair.split('/')[0].split('.').map(Number);
-        return b - r >= SEL_HUE_GAP && b - g >= SEL_HUE_GAP && 0.299 * r + 0.587 * g + 0.114 * b < SEL_MAX_LUM;
+        const [r, g, b, a] = pair.split('/')[0].split('.').map(Number);
+        return a >= SEL_MIN_ALPHA && b - r >= SEL_HUE_GAP && b - g >= SEL_HUE_GAP && 0.299 * r + 0.587 * g + 0.114 * b < SEL_MAX_LUM;
     }
 
     /**
