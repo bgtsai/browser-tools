@@ -3443,7 +3443,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         const orig = new WeakMap();      // shader → 原始碼（改寫失敗時改回）
         let ab = null;
         P.shaderSource = function (sh, src) {
-            if (!rt.broken && typeof src === 'string') {
+            if (!rt.broken && typeof src === 'string' && !(window.__rrOff||{}).shader) {
                 if (src.length === 3092 && src.split(RT_ANCHOR).length === 2 && src.split('void main(){').length === 2 &&
                     src.split(RT_W_ANCHOR).length === 2) {
                     glr.srcLen.set(sh, src.length); orig.set(sh, src);
@@ -3530,7 +3530,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                 const gl = this, draw = ext.drawArraysInstancedANGLE;
                 ext.drawArraysInstancedANGLE = function (mode, first, count, n) {
                     const tr = glr.trace;   // 診斷：window.__rrRoute.trace(true) 開始記每次 instanced 繪製
-                    if (rt.curSig === GL_SIG_ROUTE && visible(gl) && rt.ready(gl)) {
+                    if (rt.curSig === GL_SIG_ROUTE && visible(gl) && rt.ready(gl) && !(window.__rrOff||{}).route) {
                         let r = 'fail';
                         const t0 = performance.now();
                         try { r = routeDraw(gl, ext, draw, mode, first, count, n); }
@@ -3642,7 +3642,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         if (!rt.glowDone && !gl.__rrFb) {
             rt.glowDone = true;
             try { captureRouteEnv(gl, ext, draw, prog, L, mode, count); } catch (err) { rt.env = null; }
-            if (!rt.glowBroken) {
+            if (!rt.glowBroken && !(window.__rrOff||{}).glow) {
                 try { routeGlow(gl, ext, draw, prog, L, mode, count); }
                 catch (err) { rt.glowBroken = err.message; warn('光暈停用：' + err.message); }
             }
@@ -3803,6 +3803,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
      */
     function routeRedraw(gl) {
         const E = rt.env;
+        if ((window.__rrOff||{}).redraw) return false;
         if (!E || E.gl !== gl || !rt.batches.size || rt.broken) return false;
         const vx = glr.vaoExt;
         const sv = { prog: gl.getParameter(gl.CURRENT_PROGRAM), vao: gl.getParameter(vx.VERTEX_ARRAY_BINDING_OES),
@@ -4156,6 +4157,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
 
     /** 在 Google 畫文字之前畫我們的色帶；所有改過的 GL 狀態都還原 */
     function glInject(gl, mode = 'all') {
+        if ((window.__rrOff||{}).inject) return;
         const cam = glr.cam;
         glr.frame++;
         glr.injectedAt = performance.now();
