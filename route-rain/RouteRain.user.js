@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.14.1
+// @version      1.14.2
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -4486,8 +4486,8 @@ void main(){
         if (rt.emph === on) return;
         rt.emph = on;
         try {
-            // 收掉之前頂著的粗 SVG 色帶（地圖靜止時 Google 不一定馬上重畫，不收會一直留著）
-            if (!on && rt.everOk && glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }
+            // 收掉頂著的粗 SVG 色帶：SVG 不跟著地圖動，地圖一移動就會留在原地變成一圈錯位的粗線（v1.14.2 使用者截圖）
+            if (!on && glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }
             glRequestRedraw();
             // Google 剛畫過時 glRequestRedraw 會略過（等它自然的下一幀）；地圖剛停下常常就沒有下一幀了 → 補請一次
             const f0 = glr.frame;
@@ -4499,7 +4499,20 @@ void main(){
     function markMapMoving() {
         clearTimeout(rt.moveTimer);
         rt.moveTimer = setTimeout(() => { rt.moving = false; updateEmph(); }, MOVE_SETTLE_MS);
-        if (!rt.moving) { rt.moving = true; updateEmph(); }
+        if (!rt.moving) {
+            rt.moving = true;
+            if (glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }   // 不管滑鼠在哪，移動中一律不留 SVG 色帶
+            updateEmph();
+        }
+    }
+
+    /** 我們自己要移動地圖前：先關粗色帶，等 Google 畫出一幀不含粗色帶的畫面（最多 GL_REDRAW_WAIT_MS）再動 */
+    async function quietBeforeMove() {
+        markMapMoving();
+        if (!glLive()) return;
+        const f0 = glr.frame;
+        glRequestRedraw();
+        for (let t = 0; t < GL_REDRAW_WAIT_MS && glr.frame === f0; t += 16) await wait(16);
     }
 
     function glRequestRedraw() {
@@ -4516,7 +4529,7 @@ void main(){
             glr.holdTimer = setTimeout(() => {
                 if (glr.frame !== before || !state.active) return;
                 // 滑鼠不在面板上、而且換色成功過：不拿粗的 SVG 色帶頂著（使用者要平常只看到換色、跟 Google 一樣粗）
-                if (!rt.emph && rt.everOk) return;
+                if (rt.moving || (!rt.emph && rt.everOk)) return;
                 glr.svgHold = true;
                 drawSvgRibbon();
             }, GL_REDRAW_WAIT_MS);
@@ -5023,7 +5036,6 @@ void main(){
      * 成功（動畫跑完）回 true；拿不到實例或出錯回 false（呼叫端退回舊做法）。
      */
     async function nativeFlyTo(lat, lon, zoom) {
-        markMapMoving();   // 飛之前先把粗色帶關掉
         if (nativeCam.broken) return false;
         armNativeCamera();
         // 實例要等 Google 畫下一幀才拿得到（載入時早就包好，通常已經有了）；還沒有就最多等 1 秒
@@ -5084,6 +5096,8 @@ void main(){
         // 這一趟就停手——不然它會在街景裡繼續拖、把網址改回路線（v1.4.0 無頭測試抓到）
         const seq = ++state.focusSeq;
         const alive = () => seq === state.focusSeq;
+        await quietBeforeMove();   // 先把粗色帶關掉、確定畫面上已經沒有了才動（原生鏡頭與退路都一樣）
+        if (!alive()) return;
         // 先用 Google 自己的鏡頭動畫（一個連續動作、落點精準）：目標放在「可見區」（扣掉底部面板）中央，
         // 不是畫面中央（使用者 2026-12-02）。原生鏡頭不靠鍵盤縮放的錨點，所以可以自由選落點。
         {
@@ -5244,6 +5258,7 @@ void main(){
     }
 
     async function fitRouteIntoView() {
+        await quietBeforeMove();
         const view = state.view;
         const canvas = findMapCanvas();
         const vp = readViewport();
