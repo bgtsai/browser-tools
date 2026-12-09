@@ -2,7 +2,15 @@
 
 每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的交接。
 
-## route-rain（RouteRain・旅途中的雨）— v1.13.1 已推送（畫進地圖恢復＋長路線縮放卡頓修掉、開啟一次飛到位、資料抓不到修好）；**下一步：使用者實機驗 v1.13.1**
+## route-rain（RouteRain・旅途中的雨）— v1.13.2 已推送（光暈畫錯緩衝、中途改路線抓不到）；**下一步：使用者驗 v1.13.2；縮放到某級數出現 Google 原色那段還沒重現到**
+
+### v1.13.2（2026-12-09）
+- 使用者回報（Firefox，繞圈長路線）：①縮放到某一級時有一段是 Google 原色、另有一段只有光暈沒本體；稍微放大縮小就正常 ②中途改路線（換交通方式等）抓不到新路線，要重新整理。
+- ②原因：換成開車後新資料 3:28:11 攔到、網址 3:28:12 才變 → 收下時記的是舊網址的資料身分 → 對不上；v1.13.1 加的「等不到就補抓」又拿頁面載入時的 preload（最初那條路線）→ 跟清單距離對不上。修：`directionsFor` 的比對多接受「上次畫面用過的那份之後才攔到的資料」（`state.usedCaptureAt`，自己補抓的不算）；補抓改成最新的請求先試、頁面 preload 最後。實測換開車後面板與換色都跟上。
+- ①光暈：`drawRouteBatches` 把各批指到「目前綁的緩衝」＋該批 offset，但 offset 在不同緩衝會重複 → 畫到別的線段（實測：先改成暫存畫布不畫光暈後，山上溪流整片被塗紫）→ 改用該批自己的緩衝 `b.buf`；另外畫進 Google 暫存畫布（framebuffer，`gl.__rrFb`）時不畫光暈。修後同一串縮放（七堵附近 11→13.9 級）沒有光暈片段、溪流乾淨。
+- ①「Google 原色那段」沒重現到：diag 裡選中路線的批次都有認出（顏色 35.3.142）；路線程式也會畫進暫存畫布（trace：fb 與螢幕各一半），推測是暫存畫布裡的舊圖磚，未證實。
+- 診斷：`__rrRoute.trace(true)` 開始記每次 instanced 繪製（R＝路線程式：結果、段數、offset、fb/scr、幀號；o＝其他程式），再呼叫一次 `trace(true)` 取回並重新開始。
+- 測試全過（Chromium）。
 
 ### v1.13.1（2026-12-09，使用者要求長路線實測卡頓）
 - **測法（不用使用者更新）**：推到分支 `rr-dev`，在使用者 Chrome 開 google.com/robots.txt，抓 raw（用 commit SHA 路徑避快取）＋界線 json，設 GM_* 替身（localStorage `rrdev:`、fetch）、`history.replaceState` 到路線網址、`(0,eval)(腳本)` 後 `document.open/write` 地圖 HTML＝等於 document-start 載入。Tampermonkey 那份不會跑（不是導航）。量法：wheel ±8 格×2 輪（每格 50 ms），PerformanceObserver longtask＋rAF 幀距；`__rrRoute.prof`（v1.13.1 起常駐）看各掛勾累計 ms／次數，`resetProf()` 歸零。

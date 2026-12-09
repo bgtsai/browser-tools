@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.13.1
+// @version      1.13.2
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -688,9 +688,14 @@
      * 只有 Google 從頁面載入後都沒再請求過（畫面用的還是 preload 那份）才自己補抓。
      */
     async function directionsFor(dataKey) {
+        // 資料身分要對；或是「上次畫面用過的那份之後才攔到的新資料」也算——
+        // 換交通方式、改途經點時，回應有時比網址先到，收下時記的是舊網址的身分（2026-12-09 實機：
+        // 換成開車後 3:28:11 攔到新資料、3:28:12 網址才變 → 對不上 → 拿頁面載入時的舊 preload 補抓 → 跟清單對不上）
         const match = () => {
             const c = state.capturedDirections;
-            return c && c.dataKey === dataKey ? c : null;
+            if (!c) return null;
+            if (c.dataKey === dataKey) return c;
+            return (state.usedCaptureAt && c.at > state.usedCaptureAt && c.source !== 'refetch') ? c : null;
         };
         const until = Date.now() + DIRECTIONS_WAIT_MS;
         while (!match() && state.sawIntercept && Date.now() < until) {
@@ -734,12 +739,13 @@
 
     async function refetchPreloadedDirections() {
         const isDir = u => DIRECTIONS_URL_RE.test(String(u || ''));
-        const urls = [...document.querySelectorAll('link[href]')].map(l => l.href).filter(isDir);
+        // 最新的請求先試：頁面載入時的 preload 是最初那條路線，路線改過之後再拿它會拿到舊的
+        const urls = [];
         try {
-            for (const e of performance.getEntriesByType('resource')) {
-                if (isDir(e.name) && !urls.includes(e.name)) urls.push(e.name);
-            }
+            const es = performance.getEntriesByType('resource').filter(e => isDir(e.name)).sort((a, b) => b.startTime - a.startTime);
+            for (const e of es) if (!urls.includes(e.name)) urls.push(e.name);
         } catch (err) { log('讀不到 performance 紀錄｜', err.message); }
+        for (const h of [...document.querySelectorAll('link[href]')].map(l => l.href).filter(isDir)) if (!urls.includes(h)) urls.push(h);
         if (!urls.length) { log('頁面上找不到 preload 的路線網址'); return; }
         for (const raw of urls) {
             try {
@@ -3328,7 +3334,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         track('colorMask', (r, g, b, a) => { glr.cm = [r, g, b, a]; });
         track('depthMask', m => { glr.dm = m; });
         armRouteHook(P, visible);
-        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; } }; } catch (e) { /* 只是診斷 */ }
+        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; }, trace(on) { const t = glr.trace; glr.trace = on ? [] : null; return t; } }; } catch (e) { /* 只是診斷 */ }
         // 要求重畫：記下「執行時有畫地圖」的那個 rAF 回呼，之後再排一次。
         // 腳本是 document-start，Google 拿到的就是包過的這個 rAF。
         const raf = w.requestAnimationFrame;
@@ -3480,6 +3486,8 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         };
         // v1.13.1：頂點屬性指向哪個緩衝、offset 自己記（依目前的 VAO 分開）。路線程式每次 instanced 繪製都要知道，
         // 用 getVertexAttrib／getParameter 問要跟 GPU 同步（長路線縮放時 3 千次、累計約 0.7 秒，實測）
+        const oBfb = P.bindFramebuffer;
+        P.bindFramebuffer = function (t, fb) { this.__rrFb = fb || null; return oBfb.apply(this, arguments); };
         const oVap = P.vertexAttribPointer;
         P.vertexAttribPointer = function (idx, size, type, norm, stride, off) {
             const key = this.__rrVao || this;
@@ -3515,15 +3523,18 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                 ext.__rr = true;
                 const gl = this, draw = ext.drawArraysInstancedANGLE;
                 ext.drawArraysInstancedANGLE = function (mode, first, count, n) {
+                    const tr = glr.trace;   // 診斷：window.__rrRoute.trace(true) 開始記每次 instanced 繪製
                     if (rt.curSig === GL_SIG_ROUTE && visible(gl) && rt.ready(gl)) {
                         let r = 'fail';
                         const t0 = performance.now();
                         try { r = routeDraw(gl, ext, draw, mode, first, count, n); }
                         catch (err) { rt.broken = '路線換色：' + err.message; warn(rt.broken); }
                         pf('routeDraw', t0);
+                        if (tr && tr.length < 3000) { const am = glr.attrs.get(gl.__rrVao || gl), L = rt.locs.get(gl.__rrProg); tr.push(['R', r, n, L && am && am[L.v] ? am[L.v].off : -1, gl.__rrFb ? 'fb' : 'scr', rt.frameNo]); }
                         if (r === 'done') return undefined;
                         if (r === 'fail') rt.colorOk = false;
                     }
+                    else if (tr && tr.length < 3000 && visible(gl)) tr.push(['o', rt.curSig, n, gl.__rrFb ? 'fb' : 'scr', rt.frameNo]);
                     return draw.call(this, mode, first, count, n);
                 };
             }
@@ -3608,7 +3619,9 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         rt.batches.set(off, { n, k: c.k, mask: c.mask, frame: rt.frameNo, buf: vbuf });
         routeUniforms(gl, L, sc.pal);
         lap('uniforms');
-        if (!rt.glowDone) {
+        // 畫進 Google 的暫存畫布（framebuffer，圖磚快取）時不畫光暈：光暈一次畫所有批次、用的是畫面上的位置，
+        // 畫進暫存畫布會變成貼錯位置的光暈片段（2026-12-09 實機：縮放到某些級數出現只有光暈、沒有本體的一段）
+        if (!rt.glowDone && !gl.__rrFb) {
             rt.glowDone = true;
             try { captureRouteEnv(gl, ext, draw, prog, L, mode, count); } catch (err) { rt.env = null; }
             if (!rt.glowBroken) {
@@ -3705,9 +3718,11 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                 const sub = findSub(b.buf, off, b.n * 20);
                 if (!sub) continue;
                 const e = routeLevelBuf(gl, off, sub, b.n, b.k, sc, geo, b.mask);
+                // 用這一批自己的緩衝：offset 在不同緩衝會重複，拿目前綁的緩衝去畫別批的 offset 會畫出別的線段
+                // （2026-12-09 實機：光暈畫到山上的溪流、沒有本體的光暈片段）
                 P.forEach(p => {
                     if (!p) return;
-                    gl.bindBuffer(gl.ARRAY_BUFFER, p.b);
+                    gl.bindBuffer(gl.ARRAY_BUFFER, b.buf || p.b);
                     gl.vertexAttribPointer(p.l, p.s, p.t, p.n, p.st, off + (p.o - P[0].o));
                 });
                 gl.uniform4fv(L.k, b.k);
