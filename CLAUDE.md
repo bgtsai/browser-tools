@@ -2,7 +2,13 @@
 
 每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的交接。
 
-## route-rain（RouteRain・旅途中的雨）— v1.14.0 已推送；**下一步：使用者實機驗 v1.14.0（四項外觀＋縮放順不順＋Firefox）**
+## route-rain（RouteRain・旅途中的雨）— v1.14.1 已推送；**下一步：使用者實機驗 v1.14.1（四項外觀、移動中不畫粗色帶、停下後滑鼠在面板上會不會開回來、Firefox）**
+
+### v1.14.1（2026-12-09）
+- 使用者：地圖移動（縮放、飛到某點）時，就算滑鼠在面板上也先不畫粗色帶，停下來、滑鼠還在面板上才開回來；平常的換色移動中照常（目的是速度）。
+- 做法：rt.emph＝rt.hover && !rt.moving（updateEmph）。markMapMoving()：glInject 每幀比畫面相機（只比畫到螢幕的幀，`!gl.__rrFb`；圖磚畫進暫存畫布用別的相機，拿來比會一直誤判在動）＋nativeFlyTo 開頭先呼叫；MOVE_SETTLE_MS 300 沒再動才 moving=false。updateEmph 後若 GL_BUSY_MS＋50 內沒新的一幀再請一次重畫。__rrRoute.state 加 hover／moving／emph／everOk。
+- 雲端實測：面板上靜止＝粗、飛行途中＝細 ✓。**沒確認**：飛完停下後滑鼠一直在面板上，粗色帶在雲端沒開回來（moving 已 false、emph true，但 Google 沒再出幀、SVG 頂著又被 rb.faded 擋）；滑鼠移出再移回就有。真 Chrome 可能不同，請使用者看；不行再查 settleRibbon／drawRibbon 那條。
+
 
 ### v1.14.0（2026-12-09）
 - 使用者要求：①「沿路最濕」改成跟格子一樣的圓角正方形（SUM_H 11、radius 2）②欄框上緣離摘要格留 4px（COLBOX_TOP_GAP_PX；標頭 52→56：SUM_Y 15、AXIS_Y 38）③表格最底「下面沒有資料了」（.rr-end，END_ROW_H 28，contentHeight 含它）④粗色帶（光暈＋掃描線）只在滑鼠在面板上（含收合）時出現，平常只換色、跟 Google 一樣粗。
