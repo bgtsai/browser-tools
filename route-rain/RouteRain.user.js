@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.13.0
+// @version      1.13.1
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -696,7 +696,9 @@
         while (!match() && state.sawIntercept && Date.now() < until) {
             await new Promise(r => setTimeout(r, DIRECTIONS_POLL_MS));
         }
-        if (!match() && !state.sawIntercept) await refetchPreloadedDirections();
+        // 等不到也補抓一次：攔到的那份可能是網址還沒有座標時收的（直接打地名開路線，網址之後才補上 data=…，
+        // 資料身分不同就對不上；2026-12-09 實機：長路線開面板「還沒拿到這條路線的資料」）
+        if (!match()) await refetchPreloadedDirections();
         return match();
     }
 
@@ -3208,7 +3210,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
     const GL_STALE_MS = 1000;          // 這麼久沒有一幀成功注入，就當作 WebGL 模式失效
     const GL_REDRAW_WAIT_MS = 150;     // 要求 Google 重畫後等這麼久，沒有新的一幀就先用 SVG 頂著
 
-    const glr = {
+    const glr = { attrs: new WeakMap(), u4: new WeakMap(),
         armed: false, broken: '',       // broken：出錯原因（有值就不再注入）
         sig: new WeakMap(),             // program → 'vs長度/fs長度'
         cam: null, pend: null,          // 最近一幀的相機參數
@@ -3225,6 +3227,9 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         return !glr.broken && glr.frame > 0 && !!glr.cam;
     }
 
+    // 效能統計（v1.13.1）：各掛勾累計花的時間，window.__rrRoute.prof 讀得到（ms、次數）
+    const PROF = {};
+    const pf = (k, t0) => { const e = PROF[k] || (PROF[k] = [0, 0]); e[0] += performance.now() - t0; e[1]++; };
     function armGlHook() {
         const w = pageWindow();
         const GL = w.WebGLRenderingContext;
@@ -3267,6 +3272,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             return v;
         };
         P.useProgram = function (p) {
+            const t0 = performance.now();
             if (p !== glr.prog && !glr.broken && visible(this)) {
                 try {
                     const s = sigOf(this, p);
@@ -3286,7 +3292,8 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                     }
                 } catch (err) { glBreak('useProgram：' + err.message); }
             }
-            cur = p;
+            pf('useProgram', t0);
+            cur = p; this.__rrProg = p;
             if (p !== glr.prog) rt.curSig = (p && visible(this)) ? sigOf(this, p) : '';
             return orig.useProgram.call(this, p);
         };
@@ -3321,7 +3328,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         track('colorMask', (r, g, b, a) => { glr.cm = [r, g, b, a]; });
         track('depthMask', m => { glr.dm = m; });
         armRouteHook(P, visible);
-        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; } }; } catch (e) { /* 只是診斷 */ }
+        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; } }; } catch (e) { /* 只是診斷 */ }
         // 要求重畫：記下「執行時有畫地圖」的那個 rAF 回呼，之後再排一次。
         // 腳本是 document-start，Google 拿到的就是包過的這個 rAF。
         const raf = w.requestAnimationFrame;
@@ -3409,6 +3416,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             bufferSubData: P.bufferSubData, getExtension: P.getExtension, texImage2D: P.texImage2D, texSubImage2D: P.texSubImage2D };
         // 樣式貼圖被 Google 改寫 → 下次判斷時重讀（只看目前綁的是不是我們讀過的那兩張）
         const texTouched = function () {
+            const t0 = performance.now();
             try {
                 const st = rt.style;
                 if (st && visible(this)) {
@@ -3416,6 +3424,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                     if (t === st.tg || t === st.te) st.dirty = true;
                 }
             } catch (e) { /* 只是記錄 */ }
+            pf('texTouched', t0);
         };
         P.texImage2D = function () { texTouched.call(this); return o.texImage2D.apply(this, arguments); };
         P.texSubImage2D = function () { texTouched.call(this); return o.texSubImage2D.apply(this, arguments); };
@@ -3451,10 +3460,11 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             return r;
         };
         P.bindBuffer = function (t, b) {
-            if (t === this.ARRAY_BUFFER) ab = b;
+            if (t === this.ARRAY_BUFFER) { ab = b; this.__rrAb = b; }
             return o.bindBuffer.apply(this, arguments);
         };
         P.bufferSubData = function (t, off, data) {
+            const t0 = performance.now();
             try {
                 if (!rt.broken && t === this.ARRAY_BUFFER && data && data.byteLength && data.byteLength % 20 === 0 &&
                     data.byteLength <= RT_MAX_COPY && visible(this)) {
@@ -3465,8 +3475,26 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                     if (m.size > 2000) m.delete(m.keys().next().value);
                 }
             } catch (e) { /* 只是記錄 */ }
+            pf('bufferSubData', t0);
             return o.bufferSubData.apply(this, arguments);
         };
+        // v1.13.1：頂點屬性指向哪個緩衝、offset 自己記（依目前的 VAO 分開）。路線程式每次 instanced 繪製都要知道，
+        // 用 getVertexAttrib／getParameter 問要跟 GPU 同步（長路線縮放時 3 千次、累計約 0.7 秒，實測）
+        const oVap = P.vertexAttribPointer;
+        P.vertexAttribPointer = function (idx, size, type, norm, stride, off) {
+            const key = this.__rrVao || this;
+            let m = glr.attrs.get(key);
+            if (!m) { m = []; glr.attrs.set(key, m); }
+            m[idx] = { buf: this.__rrAb || null, off, size, type, norm, stride };
+            return oVap.apply(this, arguments);
+        };
+        // 其他畫光暈時要問的狀態也自己記：開關（STENCIL／BLEND）、目前貼圖單元、各單元綁的貼圖、uniform4fv 的值
+        const wrapThis = (n, f) => { const fn = P[n]; P[n] = function () { f(this, arguments); return fn.apply(this, arguments); }; };
+        wrapThis('enable', (g, a) => { (g.__rrOn || (g.__rrOn = {}))[a[0]] = true; });
+        wrapThis('disable', (g, a) => { (g.__rrOn || (g.__rrOn = {}))[a[0]] = false; });
+        wrapThis('activeTexture', (g, a) => { g.__rrAct = a[0]; });
+        wrapThis('bindTexture', (g, a) => { if (a[0] === g.TEXTURE_2D) (g.__rrTex || (g.__rrTex = {}))[g.__rrAct === undefined ? g.TEXTURE0 : g.__rrAct] = a[1]; });
+        wrapThis('uniform4fv', (g, a) => { if (a[0]) glr.u4.set(a[0], Float32Array.from(a[1])); });
         // 模板狀態自己記（光暈借一個位元，畫完要還原；getParameter 問 GPU 每次約 120 µs）
         const st = rt.stencil;
         const track = (n, f) => { const fn = P[n]; P[n] = function () { f.apply(null, arguments); return fn.apply(this, arguments); }; };
@@ -3478,14 +3506,21 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         track('stencilMaskSeparate', (face, m) => { if (face !== 0x0405) st.mask = m; });
         P.getExtension = function (name) {
             const ext = o.getExtension.apply(this, arguments);
+            if (ext && name === 'OES_vertex_array_object' && !ext.__rr) {
+                ext.__rr = true;
+                const gl = this, bind = ext.bindVertexArrayOES;
+                ext.bindVertexArrayOES = function (vao) { gl.__rrVao = vao || null; return bind.apply(this, arguments); };
+            }
             if (ext && name === 'ANGLE_instanced_arrays' && !ext.__rr) {
                 ext.__rr = true;
                 const gl = this, draw = ext.drawArraysInstancedANGLE;
                 ext.drawArraysInstancedANGLE = function (mode, first, count, n) {
                     if (rt.curSig === GL_SIG_ROUTE && visible(gl) && rt.ready(gl)) {
                         let r = 'fail';
+                        const t0 = performance.now();
                         try { r = routeDraw(gl, ext, draw, mode, first, count, n); }
                         catch (err) { rt.broken = '路線換色：' + err.message; warn(rt.broken); }
+                        pf('routeDraw', t0);
                         if (r === 'done') return undefined;
                         if (r === 'fail') rt.colorOk = false;
                     }
@@ -3543,13 +3578,19 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
      * 這一幀第一次認出路線時，先把上一幀記下的所有路線批次畫一次光暈（都在本體底下）。
      */
     function routeDraw(gl, ext, draw, mode, first, count, n) {
-        const prog = gl.getParameter(gl.CURRENT_PROGRAM);
+        let T = performance.now();
+        const lap = k => { pf('rd.' + k, T); T = performance.now(); };
+        const prog = gl.__rrProg !== undefined ? gl.__rrProg : gl.getParameter(gl.CURRENT_PROGRAM);
         const L = routeLocs(gl, prog);
         if (L.v < 0 || L.l < 0 || !L.on) { rt.count('noLoc'); return 'fail'; }
-        const off = gl.getVertexAttribOffset(L.v, gl.VERTEX_ATTRIB_ARRAY_POINTER);
-        const sub = findSub(gl.getVertexAttrib(L.v, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING), off, n * 20);
+        const am = glr.attrs.get(gl.__rrVao || gl), rec = am && am[L.v];
+        const off = rec ? rec.off : gl.getVertexAttribOffset(L.v, gl.VERTEX_ATTRIB_ARRAY_POINTER);
+        const vbuf = rec ? rec.buf : gl.getVertexAttrib(L.v, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+        const sub = findSub(vbuf, off, n * 20);
+        lap('find');
         if (!sub) { rt.count('noData'); rtDiag({ off, n, noData: true }); return 'skip'; }
         const sc = glr.scene, geo = routeGeo(sc);
+        lap('geo');
         // 這批是不是我們的路線：只看形狀（同一條路線換欄不用重判）；每批資料（offset＋版本）只判一次
         let c = rt.cls.get(off);
         if (!c || c.ver !== sub.ver || c.geo !== geo || c.sv !== rt.styleVer) {
@@ -3559,11 +3600,14 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             c = { ver: sub.ver, geo, k, mask: routeMask(sub.bytes, n, k, geo, info, style), sv: rt.styleVer };
             rtDiag({ off, n, route: !!c.mask, ...info });
             rt.cls.set(off, c);
+            lap('classify');
         }
-        if (!c.mask) { rt.count('notRoute'); return 'skip'; }
+        if (!c.mask) { rt.count('notRoute'); lap('skip'); return 'skip'; }
         const e = routeLevelBuf(gl, off, sub, n, c.k, sc, geo, c.mask);
-        rt.batches.set(off, { n, k: c.k, mask: c.mask, frame: rt.frameNo, buf: gl.getVertexAttrib(L.v, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) });
+        lap('levels');
+        rt.batches.set(off, { n, k: c.k, mask: c.mask, frame: rt.frameNo, buf: vbuf });
         routeUniforms(gl, L, sc.pal);
+        lap('uniforms');
         if (!rt.glowDone) {
             rt.glowDone = true;
             try { captureRouteEnv(gl, ext, draw, prog, L, mode, count); } catch (err) { rt.env = null; }
@@ -3572,16 +3616,23 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                 catch (err) { rt.glowBroken = err.message; warn('光暈停用：' + err.message); }
             }
         }
-        const saved = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+        lap('glow');
+        const saved = gl.__rrAb !== undefined ? gl.__rrAb : gl.getParameter(gl.ARRAY_BUFFER_BINDING);
         bindLevels(gl, ext, L, e.buf);
         glr.orig.uniform1f.call(gl, L.on, 1);
         try { draw.call(ext, mode, first, count, n); }
         finally { unbindLevels(gl, ext, L, saved); glr.orig.uniform1f.call(gl, L.on, 0); }
+        lap('draw');
         rt.routeDraws++;
         rt.count('ok');
         return 'done';
     }
 
+    // 自己記的狀態（v1.13.1）：記不到才問 GPU
+    const isOn = (gl, cap) => (gl.__rrOn && cap in gl.__rrOn) ? gl.__rrOn[cap] : gl.isEnabled(cap);
+    const curAB = gl => gl.__rrAb !== undefined ? gl.__rrAb : gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+    const curVao = (gl, vx) => gl.__rrVao !== undefined ? gl.__rrVao : gl.getParameter(vx.VERTEX_ARRAY_BINDING_OES);
+    const curAct = gl => gl.__rrAct !== undefined ? gl.__rrAct : gl.getParameter(gl.ACTIVE_TEXTURE);
     function bindLevels(gl, ext, L, buf) {
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.enableVertexAttribArray(L.l);
@@ -3606,7 +3657,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         if (e.sc !== sc) {
             const lv = levelsOfPoints(sc, geo), levels = new Float32Array(n);
             for (let i = 0; i < n; i++) levels[i] = e.idx[i] < 0 ? RT_LV_SKIP : lv[e.idx[i]];
-            const saved = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+            const saved = gl.__rrAb !== undefined ? gl.__rrAb : gl.getParameter(gl.ARRAY_BUFFER_BINDING);
             gl.bindBuffer(gl.ARRAY_BUFFER, e.buf);
             gl.bufferData(gl.ARRAY_BUFFER, levels, gl.DYNAMIC_DRAW);
             gl.bindBuffer(gl.ARRAY_BUFFER, saved);
@@ -3626,15 +3677,16 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         if (!list.length) return 0;
         const savedIdx = rt.lastIdx;
         const sc = glr.scene, geo = routeGeo(sc);
-        const ptr = l => ({ b: gl.getVertexAttrib(l, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING),
+        const am = glr.attrs.get(gl.__rrVao || gl);
+        const ptr = l => (am && am[l]) ? { b: am[l].buf, o: am[l].off, s: am[l].size, t: am[l].type, n: am[l].norm, st: am[l].stride } : ({ b: gl.getVertexAttrib(l, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING),
             o: gl.getVertexAttribOffset(l, gl.VERTEX_ATTRIB_ARRAY_POINTER),
             s: gl.getVertexAttrib(l, gl.VERTEX_ATTRIB_ARRAY_SIZE), t: gl.getVertexAttrib(l, gl.VERTEX_ATTRIB_ARRAY_TYPE),
             n: gl.getVertexAttrib(l, gl.VERTEX_ATTRIB_ARRAY_NORMALIZED), st: gl.getVertexAttrib(l, gl.VERTEX_ATTRIB_ARRAY_STRIDE) });
         const P = [L.v, L.w, L.x].map(l => (l >= 0 ? { l, ...ptr(l) } : null));
         if (P[0] === null || !P[0].b) throw new Error('讀不到線段屬性');
-        const kNow = gl.getUniform(prog, L.k);
-        const savedAB = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-        const S = rt.stencil, sOn = gl.isEnabled(gl.STENCIL_TEST), bOn = gl.isEnabled(gl.BLEND);
+        const kNow = glr.u4.get(L.k) || gl.getUniform(prog, L.k);
+        const savedAB = curAB(gl);
+        const S = rt.stencil, sOn = isOn(gl, gl.STENCIL_TEST), bOn = isOn(gl, gl.BLEND);
         const bs = glr.bs || [gl.ONE, gl.ZERO, gl.ONE, gl.ZERO], be = glr.be || [gl.FUNC_ADD, gl.FUNC_ADD];
         let drawn = 0;
         try {
@@ -3701,10 +3753,14 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             const u = n => { const l = gl.getUniformLocation(prog, n); return l ? gl.getUniform(prog, l) : null; };
             L.units = [u('e'), u('g')].filter(x => typeof x === 'number');
         }
-        const act = gl.getParameter(gl.ACTIVE_TEXTURE);
-        const tex = L.units.map(un => { gl.activeTexture(gl.TEXTURE0 + un); return [un, gl.getParameter(gl.TEXTURE_BINDING_2D)]; });
-        gl.activeTexture(act);
-        rt.env = { gl, ext, draw, prog, L, mode, count, vao: gl.getParameter(vx.VERTEX_ARRAY_BINDING_OES), tex };
+        const tt = gl.__rrTex;
+        const tex = (tt && L.units.every(un => (gl.TEXTURE0 + un) in tt)) ? L.units.map(un => [un, tt[gl.TEXTURE0 + un]]) : (() => {
+            const act = curAct(gl);
+            const r = L.units.map(un => { gl.activeTexture(gl.TEXTURE0 + un); return [un, gl.getParameter(gl.TEXTURE_BINDING_2D)]; });
+            gl.activeTexture(act);
+            return r;
+        })();
+        rt.env = { gl, ext, draw, prog, L, mode, count, vao: curVao(gl, vx), tex };
     }
 
     /**
@@ -3840,23 +3896,33 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             }
             const S = L.su;
             if (typeof S.e !== 'number' || typeof S.g !== 'number' || S.f.length < 2 || S.d.length < 2) return null;
-            const act = gl.getParameter(gl.ACTIVE_TEXTURE);
-            gl.activeTexture(gl.TEXTURE0 + S.e); const te = gl.getParameter(gl.TEXTURE_BINDING_2D);
-            gl.activeTexture(gl.TEXTURE0 + S.g); const tg = gl.getParameter(gl.TEXTURE_BINDING_2D);
-            gl.activeTexture(act);
-            let st = rt.style;
-            if (!st || st.tg !== tg || st.te !== te || st.dirty) {
-                const gw = S.f[0], gh = S.f[1], ew = S.d[0], eh = S.d[1];
-                const G = readTex(gl, tg, gw, gh), E = readTex(gl, te, ew, eh);
-                if (!G || !E) return null;
-                st = rt.style = { tg, te, G, E, gw, gh, ew, eh, dirty: false };
-                rt.pairs.clear();
+            const tt = gl.__rrTex || {};
+            let te = tt[gl.TEXTURE0 + S.e], tg = tt[gl.TEXTURE0 + S.g];
+            if (te === undefined || tg === undefined) {
+                const act = curAct(gl);
+                gl.activeTexture(gl.TEXTURE0 + S.e); te = gl.getParameter(gl.TEXTURE_BINDING_2D);
+                gl.activeTexture(gl.TEXTURE0 + S.g); tg = gl.getParameter(gl.TEXTURE_BINDING_2D);
+                gl.activeTexture(act);
             }
+            let st = rt.style;
+            // 整張讀回很貴（e 16384×18＋g 1024×64，約 1.4 MB，一次幾 ms）。縮放時 Google 常往樣式貼圖補新的樣式
+            // （texSubImage2D → dirty），舊的格子不會改：已經查過的樣式繼續用，查到沒見過的才重讀（v1.13.1，
+            // 長路線縮放時每次判斷約 6.7 ms、累計 0.3 秒，實測）。換了貼圖物件（tg／te 不同）才整個清掉。
+            const load = () => {
+                const gw = S.f[0], gh = S.f[1], ew = S.d[0], eh = S.d[1];
+                const t0 = performance.now();
+                const G = readTex(gl, tg, gw, gh), E = readTex(gl, te, ew, eh);
+                pf('readTex', t0);
+                if (!G || !E) return null;
+                return (rt.style = { tg, te, G, E, gw, gh, ew, eh, dirty: false });
+            };
+            if (!st || st.tg !== tg || st.te !== te) { st = load(); rt.pairs.clear(); if (!st) return null; }
             return {
                 pairOf(x, y) {
                     const key = x * 65536 + y;
                     let p = rt.pairs.get(key);
                     if (p !== undefined) return p;
+                    if (st.dirty) { const s2 = load(); if (!s2) return null; st = s2; }
                     p = null;
                     if (x < st.gw && y < st.gh) {
                         const i = (y * st.gw + x) * 4, px = st.G[i + 1] + st.G[i + 2] * 256, py = st.G[i + 3];
@@ -4797,8 +4863,10 @@ void main(){
             try { f = ns[k]; } catch (e) { continue; }
             if (typeof f !== 'function' || !f.prototype) continue;
             const P = f.prototype;
+            // 不看其他方法的名字（壓縮名每次改版都換：2026-12-09 的版本已經沒有 EB）；
+            // 長度 5 的 moveTo 可能不只一個類別，全部包，實例由 camArrayOf（鏡頭陣列的形狀）挑
             if (Object.prototype.hasOwnProperty.call(P, 'moveTo') && typeof P.moveTo === 'function' &&
-                P.moveTo.length === 5 && Object.prototype.hasOwnProperty.call(P, 'EB')) {
+                P.moveTo.length === 5) {
                 protos.add(P);
                 const parent = Object.getPrototypeOf(P);
                 if (parent && parent !== Object.prototype) protos.add(parent);

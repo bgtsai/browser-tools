@@ -2,7 +2,13 @@
 
 每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的交接。
 
-## route-rain（RouteRain・旅途中的雨）— v1.13.0 已推送（載入前藏起 OffscreenCanvas，Google 退回主執行緒畫地圖＝原本「畫進地圖」的做法恢復）；**下一步：長路線實機驗換色＋量拖動／縮放卡頓**
+## route-rain（RouteRain・旅途中的雨）— v1.13.1 已推送（畫進地圖恢復＋長路線縮放卡頓修掉、開啟一次飛到位、資料抓不到修好）；**下一步：使用者實機驗 v1.13.1**
+
+### v1.13.1（2026-12-09，使用者要求長路線實測卡頓）
+- **測法（不用使用者更新）**：推到分支 `rr-dev`，在使用者 Chrome 開 google.com/robots.txt，抓 raw（用 commit SHA 路徑避快取）＋界線 json，設 GM_* 替身（localStorage `rrdev:`、fetch）、`history.replaceState` 到路線網址、`(0,eval)(腳本)` 後 `document.open/write` 地圖 HTML＝等於 document-start 載入。Tampermonkey 那份不會跑（不是導航）。量法：wheel ±8 格×2 輪（每格 50 ms），PerformanceObserver longtask＋rAF 幀距；`__rrRoute.prof`（v1.13.1 起常駐）看各掛勾累計 ms／次數，`resetProf()` 歸零。
+- 實機 v1.13.0（民生西路→石門洞）：①換色恢復（選中路線雨勢色＋光暈，替代路線原色）②開面板「還沒拿到這條路線的資料」：直接打地名開的網址一開始沒座標（dataKey 空）→ 攔到的那份對不上、sawIntercept 為真就不補抓 → `directionsFor` 等不到也補抓 preload ③原生鏡頭 native-miss：Google 改版，原型已無 `EB` → 只看「自有 moveTo 長度 5」，全包，實例由 camArrayOf 挑；修後開面板一次飛到 11.49 級、路線在可見區 ④卡頓：長任務 20 次共 3.0 秒（同一輪縮放）。
+- 卡頓拆解（prof）：routeDraw 每次問 GPU（getParameter／getVertexAttrib，同步）→ 自己記：`vertexAttribPointer`（依 VAO，`glr.attrs`）、bindBuffer（`__rrAb`）、useProgram（`__rrProg`）、OES bindVertexArray（`__rrVao`）、enable/disable、activeTexture／bindTexture、uniform4fv（`glr.u4`）；光暈每幀 0.5 ms → 0.1；樣式貼圖整張重讀（1.4 MB）改成「查到沒見過的樣式才重讀」。結果：長任務 1～7 次、共 50～550 ms；對照組（關掉畫進地圖、Google 背景執行緒＋SVG）4～14 次、0.8～2.6 秒。剩下的主要是分類（routeMask 每次約 2 ms，約 100 次／10 秒）。
+- 測試全過（Chromium）；refetch 退路與狀態追蹤沒有新增單元測試（test_gl 光暈與還原仍過）。
 
 ### v1.13.0（2026-12-09）
 - 使用者要求照 11 月定案「從底層替換」，不改疊加。查到：Google 的功能偵測 `typeof OffscreenCanvas` 等＋`transferControlToOffscreen`；實測（使用者 Chrome，robots.txt 頁 document.open 寫入地圖 HTML 前先藏 API）：只藏 OffscreenCanvas 不夠；連 `HTMLCanvasElement.prototype.transferControlToOffscreen` 一起刪 → 地圖畫布回到主執行緒 WebGL、畫面正常。→ `armGlHook()` 開頭刪掉兩個；ⓘ 在還看得到 API 時寫「Google 改在背景執行緒繪製地圖，攔不到」（`mapOffscreen()`，不對畫布呼叫 getContext）。設定關掉「色帶畫進地圖裡」時不藏。
