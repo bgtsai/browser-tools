@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.13.3
+// @version      1.13.4
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -3392,7 +3392,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         pairs: new Map(),               // 樣式代號（貼圖、w.xy）→ 「本體色/外框色」
         colorHits: 0,                   // 本體色對上選中路線顏色的次數
         colorMiss: 0,                   // 顏色沒對上、幾何卻像路線的組數（只在 colorHits 為 0 時累積）
-        styleVer: 0,                    // 改成退回幾何判斷時加一 → 每批重判
+        styleVer: 0,                    // 改成退回幾何判斷、或樣式貼圖重讀時加一 → 每批重判
         diag: [],                       // 診斷：最近 RT_DIAG_MAX 次「判斷一批是不是路線」的細節（每組段數、斷點、沿著幾段）
         cacheScene: null,               // 最近一次路線全部換色成功時的色帶內容（靜止時 Google 貼的就是那張）
         stencil: { func: [0x0207, 0, 0xff], op: [0x1E00, 0x1E00, 0x1E00], mask: 0xff },   // 追蹤 Google 的模板狀態（預設值）
@@ -3469,9 +3469,26 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             if (t === this.ARRAY_BUFFER) { ab = b; this.__rrAb = b; }
             return o.bindBuffer.apply(this, arguments);
         };
+        // 整個緩衝重新配置／重寫（bufferData）：這個緩衝先前記的內容全部作廢；有給資料就當成從 0 開始的一段記下
+        const oBd = P.bufferData;
+        P.bufferData = function (t, data) {
+            try {
+                if (t === this.ARRAY_BUFFER && rt.subs.has(ab)) { rt.subs.delete(ab); rt.ver++; }   // findSub 的切片快取看 rt.ver，作廢時要一起換代
+                if (!rt.broken && t === this.ARRAY_BUFFER && data && typeof data === 'object' && data.byteLength && data.byteLength % 20 === 0 &&
+                    data.byteLength <= RT_MAX_COPY && visible(this)) {
+                    const m = new Map(); rt.subs.set(ab, m);
+                    m.set(0, { ver: ++rt.ver, bytes: new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength).slice() });
+                }
+            } catch (e) { /* 只是記錄 */ }
+            return oBd.apply(this, arguments);
+        };
         P.bufferSubData = function (t, off, data) {
             const t0 = performance.now();
             try {
+                // 不管這次要不要記，被覆寫的範圍先作廢：只用起點當 key 的話，起點不同、範圍重疊的舊紀錄會留著，
+                // 之後繪製讀到的是同一位置的舊內容（大段或混了別的資料的上傳不記，但也會蓋掉舊紀錄）
+                const mOld = t === this.ARRAY_BUFFER && data && data.byteLength ? rt.subs.get(ab) : null;
+                if (mOld) { const e2 = off + data.byteLength; for (const [o2, r2] of mOld) if (o2 < e2 && o2 + r2.bytes.byteLength > off) { mOld.delete(o2); rt.ver++; } }
                 if (!rt.broken && t === this.ARRAY_BUFFER && data && data.byteLength && data.byteLength % 20 === 0 &&
                     data.byteLength <= RT_MAX_COPY && visible(this)) {
                     // 依緩衝分開記：Google 有好幾個緩衝，offset 會重複（v1.9.2 實機：拿到別的緩衝的資料、認不出路線）
@@ -3923,9 +3940,9 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                 gl.activeTexture(act);
             }
             let st = rt.style;
-            // 整張讀回很貴（e 16384×18＋g 1024×64，約 1.4 MB，一次幾 ms）。縮放時 Google 常往樣式貼圖補新的樣式
-            // （texSubImage2D → dirty），舊的格子不會改：已經查過的樣式繼續用，查到沒見過的才重讀（v1.13.1，
-            // 長路線縮放時每次判斷約 6.7 ms、累計 0.3 秒，實測）。換了貼圖物件（tg／te 不同）才整個清掉。
+            // 整張讀回很貴（e 16384×18＋g 1024×64，約 1.4 MB，一次幾 ms）。v1.13.1 曾假設「Google 只補新樣式、舊格子不會改」，
+            // 只在查到沒見過的樣式才重讀——實測不成立（v1.13.4）：同一格會換成別的樣式，GPU 照新貼圖把路線畫出來，
+            // 我們照舊對照表查成道路 → 路線一段沒換色；反過來溪流、山路被當成路線塗色。所以貼圖一改（dirty）就整張重讀、對照表作廢、每批重判。
             const load = () => {
                 const gw = S.f[0], gh = S.f[1], ew = S.d[0], eh = S.d[1];
                 const t0 = performance.now();
@@ -3934,13 +3951,12 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
                 if (!G || !E) return null;
                 return (rt.style = { tg, te, G, E, gw, gh, ew, eh, dirty: false });
             };
-            if (!st || st.tg !== tg || st.te !== te) { st = load(); rt.pairs.clear(); if (!st) return null; }
+            if (!st || st.tg !== tg || st.te !== te || st.dirty) { st = load(); rt.pairs.clear(); rt.styleVer++; if (!st) return null; }
             return {
                 pairOf(x, y) {
                     const key = x * 65536 + y;
                     let p = rt.pairs.get(key);
                     if (p !== undefined) return p;
-                    if (st.dirty) { const s2 = load(); if (!s2) return null; st = s2; }
                     p = null;
                     if (x < st.gw && y < st.gh) {
                         const i = (y * st.gw + x) * 4, px = st.G[i + 1] + st.G[i + 2] * 256, py = st.G[i + 3];
