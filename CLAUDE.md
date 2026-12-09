@@ -1,175 +1,19 @@
 # browser-tools 交接
 
-每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的交接。
+每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的目前狀態；歷史在各工具的 docs/開發紀錄.md（不要再往這裡累積，這個檔每次開工都會整份載入）。
 
-## route-rain（RouteRain・旅途中的雨）— v1.14.3 已推送；**下一步：使用者實機驗 v1.14.3（點格子飛過去後不再留一圈錯位的粗色帶、移動中只換色、「下面沒有資料了」位置、Firefox）**
+## route-rain（RouteRain・旅途中的雨）— v1.14.3
 
-### v1.14.3（2026-12-09）
-- 修 v1.14.2 回歸（test_ribbon「收合後色帶保留」抓到）：updateEmph 關閉時不管 everOk 都收 SVG → 換色從沒成功時 SVG 是唯一色帶，會整條不見。改回 everOk 才收；移動中的殘影仍由 markMapMoving 收。
-- 「下面沒有資料了」改成置中在方塊表格（不含地點欄）正下方（使用者要求），隨橫捲一起動；test_panel 加 1 項（舊版反證抓到）。
+### 目前狀態
+- v1.14.3 使用者實機（Chrome）驗過：點格子飛過去後不再留錯位粗色帶 ✓、「下面沒有資料了」置中在方塊表格下 ✓、停下且滑鼠在面板上粗色帶會自己出現 ✓。
+- 機制：Google 地圖改在主執行緒用 WebGL 畫（document-start 刪 OffscreenCanvas／transferControlToOffscreen），改寫它的線條 shader 換路線色；認路線看樣式貼圖的本體色（深藍紫、亮度 < 45、a ≥ 128）。粗色帶（光暈＋掃描線）只在滑鼠在面板上、地圖沒在動時畫。細節見 route-rain/docs/開發紀錄.md 與知識庫 12 號第⑥節。
 
-### v1.14.2（2026-12-09）
-- 使用者截圖：點格子飛過去後，原地留一圈錯位的粗色帶（要動一下地圖才消失）＝SVG 頂著的那層（svgHold）——SVG 不跟地圖動。要求：粗色帶確定關掉了才縮放／轉跳。
-- 做法：markMapMoving 一開始動就收 SVG；updateEmph 關的時候不管 everOk 都收；holdTimer 在 rt.moving 時不畫 SVG；新增 quietBeforeMove()（markMapMoving＋請 Google 重畫，等到新的一幀或 GL_REDRAW_WAIT_MS）放在 focusMapOn／fitRouteIntoView 開頭（原生鏡頭與退路都經過）。
-- 雲端：飛行途中 moving=true、emph=false、SVG 空 ✓。仍未解：飛完停下、滑鼠一直在面板上時粗色帶不會自己開回來（Google 沒再出幀；SVG 頂著被 rb.faded 擋）；指到別欄或移出再移回就有。
-
-
-### v1.14.1（2026-12-09）
-- 使用者：地圖移動（縮放、飛到某點）時，就算滑鼠在面板上也先不畫粗色帶，停下來、滑鼠還在面板上才開回來；平常的換色移動中照常（目的是速度）。
-- 做法：rt.emph＝rt.hover && !rt.moving（updateEmph）。markMapMoving()：glInject 每幀比畫面相機（只比畫到螢幕的幀，`!gl.__rrFb`；圖磚畫進暫存畫布用別的相機，拿來比會一直誤判在動）＋nativeFlyTo 開頭先呼叫；MOVE_SETTLE_MS 300 沒再動才 moving=false。updateEmph 後若 GL_BUSY_MS＋50 內沒新的一幀再請一次重畫。__rrRoute.state 加 hover／moving／emph／everOk。
-- 雲端實測：面板上靜止＝粗、飛行途中＝細 ✓。**沒確認**：飛完停下後滑鼠一直在面板上，粗色帶在雲端沒開回來（moving 已 false、emph true，但 Google 沒再出幀、SVG 頂著又被 rb.faded 擋）；滑鼠移出再移回就有。真 Chrome 可能不同，請使用者看；不行再查 settleRibbon／drawRibbon 那條。
-
-
-### v1.14.0（2026-12-09）
-- 使用者要求：①「沿路最濕」改成跟格子一樣的圓角正方形（SUM_H 11、radius 2）②欄框上緣離摘要格留 4px（COLBOX_TOP_GAP_PX；標頭 52→56：SUM_Y 15、AXIS_Y 38）③表格最底「下面沒有資料了」（.rr-end，END_ROW_H 28，contentHeight 含它）④粗色帶（光暈＋掃描線）只在滑鼠在面板上（含收合）時出現，平常只換色、跟 Google 一樣粗。
-- ④的實情（我先前講錯過）：平常看到的本來就是只換色；那條粗的是「換色暫時沒跟上」時拿來頂著的備用色帶（GL 注入 'all' 或 SVG svgHold），會在操作面板、縮放時一段段閃。改法：`rt.emph`（面板 pointerenter/leave）→ overlayMode 一律 'all'；不在面板上且換色成功過（`rt.everOk`）→ 不再用 'all'／SVG 頂著；離開面板、第一次換色成功時把 svgHold 的 SVG 收掉。Google 路線的 GL 光暈（routeGlow 那趟）拿掉（放大時幾乎畫不到，只會閃）；routeGlow 函式還留著沒呼叫。
-- 效能：樣式貼圖的 texSubImage2D 帶 RGBA 位元組時直接抄進副本（texPatched），只有已查過、而且被這次改到的樣式真的變了才 styleVer++；不能抄的形式（非 RGBA/UBYTE、FLIP_Y、越界）才 dirty 整張重讀。目前綁的貼圖用 __rrTex/__rrAct 自己記的，不問 getParameter（每秒上百次）。雲端同一串縮放：判斷＋重讀約 3.7 秒 → 1.4 秒；抄的副本跟 readPixels 對過 100 次全同、對照表全同；亮藍 0。
-- 測試：test_panel 期望值改（286／186），加 3 項（摘要格＝格子、欄框留 4px 且 ▼ 不重疊、最底那行）；全部 Chromium 全過（Firefox 沙箱沒裝）。雲端 hover 對照截圖：面板外細、面板上粗、離開又細。
-
-### v1.13.4（2026-12-09）
-- 真因（雲端無頭瀏覽器實測）：v1.13.1 為省時間假設「Google 只往樣式貼圖補新樣式、舊格子不會改」，只在查到沒見過的樣式才重讀 → 實際同一格會換成別的樣式；GPU 照新貼圖畫的是路線，我們照舊對照表查成道路 → 路線一段 Google 原色亮藍（#450efb）；反過來溪流、山路被當成路線塗色。修：貼圖 dirty 就整張重讀、rt.pairs 清空、rt.styleVer++（每批重判）。
-- 另修：bufferSubData 只用起點當 key，起點不同、範圍重疊的舊紀錄不作廢；bufferData 整個重寫沒攔。改成上傳時重疊的舊紀錄作廢（rt.ver++，findSub 的切片快取跟著換代）、bufferData 清掉該緩衝。
-- 驗證：雲端 3＋1 次（拉到 18.5 再拉回 10.5），v1.13.3 每次都有亮藍、v1.13.4 都是 0；test_route_mask、test_gl（Chromium）全過。代價：縮放時重讀貼圖次數變多（llvmpipe 一次約 45 ms、一輪縮放約 55 次；真顯示卡預估一次幾 ms），請使用者實機看順不順。
-- 雲端測 Google 地圖的方法：browser-tools 分支 rr-diag-20261209 的 route-rain/tests/lab/bisect.py（偽裝顯示卡讓 Google 走 WebGL、`&gl=tw`、每級重新對準路線點再縮放、像素數 Google 亮藍）。分支上還有診斷開關（__rrOff、lvDiag、ctx），不要合進 main。
-- 使用者先前的 Tampermonkey 若還停用著，要請他打開再更新。
-
-
-### v1.13.3（2026-12-09）
-- 使用者（Firefox，繞圈路線，點「北部濱海公路 +94分」格子飛到 17 級 @25.2411978,121.6341352）：路線顏色不對。在使用者 Chrome 用 robots.txt 法跑 1.13.2 重現：路線有換色，但山上溪流、小路整片塗成雨勢色（Firefox 截圖：溪流深色、路線反而是 Google 原色）。
-- 原因（diag 量到）：被當成路線的組裡有 63 組樣式 `14.1.88.0/207.217.227.255`、`14.1.88.0/144.218.238.255`——本體 #0e0158 但 a＝0（透明、只畫外框），`isSelFill` 不看透明度。修：`SEL_MIN_ALPHA` 128（選中路線 a＝255）。修後同一操作溪流乾淨、路線換色；退到 14 級路線照樣換色（#0e0158 a＝255 的組仍算）。
-- 先試過「cls／bufs／batches 改用緩衝＋offset 當索引」（推測兩個緩衝 offset 重複），實機沒改善，已撤回。
-- 交接（2026-12-09 16:00）：舊串交接時 C＝31.8 萬（32%）。驗收時先問使用者 Firefox 路線有沒有換色，沒有就請他給網址、在他 Chrome 用 robots.txt 法重現（Firefox 沒法自動測，可能要他開 Firefox Console 跑 `__rrRoute.state.diag` 看組的顏色）。
-- 測試：test_route_mask 加 1 項＋反證「不看透明度」抓到（共 12 個反證全抓到）；test_gl 全過（Chromium）。Firefox 路線是原色那半沒在 Firefox 驗（沙箱沒有 Firefox），請使用者驗。
-
-### v1.13.2（2026-12-09）
-- 測試路線：民生西路→石門洞 `https://www.google.com/maps/dir/台北市大同區民生西路177號/石門洞/`；使用者的繞圈機車路線（民生西路→中油八德路站→獅子公園→4 個座標點→民生西路，3e9）：`https://www.google.com/maps/dir/103%E5%8F%B0%E7%81%A3%E5%8F%B0%E5%8C%97%E5%B8%82%E5%A4%A7%E5%90%8C%E5%8D%80%E6%B0%91%E7%94%9F%E8%A5%BF%E8%B7%AF177%E8%99%9F/%E5%8F%B0%E7%81%A3%E4%B8%AD%E6%B2%B9%E5%85%AB%E5%BE%B7%E8%B7%AF%E7%AB%99(%E6%95%B8%E4%BD%8D%E5%85%85%E6%B0%A3)+206%E5%9F%BA%E9%9A%86%E5%B8%82%E4%B8%83%E5%A0%B5%E5%8D%80%E5%85%AB%E5%BE%B7%E9%87%8C%E5%85%AB%E5%BE%B7%E8%B7%AF2%E4%B9%8B15%E8%99%9F/%E7%8D%85%E5%AD%90%E5%85%AC%E5%9C%92+207%E6%96%B0%E5%8C%97%E5%B8%82%E8%90%AC%E9%87%8C%E5%8D%80%E5%8C%97%E9%83%A8%E6%BF%B1%E6%B5%B7%E5%85%AC%E8%B7%AF/25.2854487,121.5234325/25.2687138,121.5015236/25.2535344,121.4731315/25.1856948,121.4176604/103%E5%8F%B0%E7%81%A3%E5%8F%B0%E5%8C%97%E5%B8%82%E5%A4%A7%E5%90%8C%E5%8D%80%E6%B0%91%E7%94%9F%E8%A5%BF%E8%B7%AF177%E8%99%9F/@25.0572909,121.6447982,15.17z/data=!4m30!4m29!1m5!1m1!1s0x3442a96af5585867:0x5204e48e7582d80f!2m2!1d121.5170088!2d25.0573522!1m5!1m1!1s0x345d51f7124b252b:0x138e9c3cdcead69f!2m2!1d121.723283!2d25.1038269!1m5!1m1!1s0x345d4c3afabe0c0f:0xddf6ecdb25d95dbb!2m2!1d121.7058226!2d25.1749615!1m0!1m0!1m0!1m0!1m5!1m1!1s0x3442a96af5585867:0x5204e48e7582d80f!2m2!1d121.5170088!2d25.0573522!3e9`。在使用者 Chrome 點「旅途中的雨」按鈕前先用 JS 量按鈕位置（左側面板版面會變，點錯會點到新增目的地或沿路線搜尋）。
-- 其他待辦：舊拖曳退路來回修正（原生鏡頭失敗時才會走到）未修；地點欄的座標點（只有經緯度的途經點）網址解析只算到 4 個控制點，沒查會不會影響。
-- 使用者回報（Firefox，繞圈長路線）：①縮放到某一級時有一段是 Google 原色、另有一段只有光暈沒本體；稍微放大縮小就正常 ②中途改路線（換交通方式等）抓不到新路線，要重新整理。
-- ②原因：換成開車後新資料 3:28:11 攔到、網址 3:28:12 才變 → 收下時記的是舊網址的資料身分 → 對不上；v1.13.1 加的「等不到就補抓」又拿頁面載入時的 preload（最初那條路線）→ 跟清單距離對不上。修：`directionsFor` 的比對多接受「上次畫面用過的那份之後才攔到的資料」（`state.usedCaptureAt`，自己補抓的不算）；補抓改成最新的請求先試、頁面 preload 最後。實測換開車後面板與換色都跟上。
-- ①光暈：`drawRouteBatches` 把各批指到「目前綁的緩衝」＋該批 offset，但 offset 在不同緩衝會重複 → 畫到別的線段（實測：先改成暫存畫布不畫光暈後，山上溪流整片被塗紫）→ 改用該批自己的緩衝 `b.buf`；另外畫進 Google 暫存畫布（framebuffer，`gl.__rrFb`）時不畫光暈。修後同一串縮放（七堵附近 11→13.9 級）沒有光暈片段、溪流乾淨。
-- ①「Google 原色那段」沒重現到：diag 裡選中路線的批次都有認出（顏色 35.3.142）；路線程式也會畫進暫存畫布（trace：fb 與螢幕各一半），推測是暫存畫布裡的舊圖磚，未證實。
-- 診斷：`__rrRoute.trace(true)` 開始記每次 instanced 繪製（R＝路線程式：結果、段數、offset、fb/scr、幀號；o＝其他程式），再呼叫一次 `trace(true)` 取回並重新開始。
-- 測試全過（Chromium）。
-
-### v1.13.1（2026-12-09，使用者要求長路線實測卡頓）
-- **測法（不用使用者更新）**：推到分支 `rr-dev`，在使用者 Chrome 開 google.com/robots.txt，抓 raw（用 commit SHA 路徑避快取）＋界線 json，設 GM_* 替身（localStorage `rrdev:`、fetch）、`history.replaceState` 到路線網址、`(0,eval)(腳本)` 後 `document.open/write` 地圖 HTML＝等於 document-start 載入。Tampermonkey 那份不會跑（不是導航）。量法：wheel ±8 格×2 輪（每格 50 ms），PerformanceObserver longtask＋rAF 幀距；`__rrRoute.prof`（v1.13.1 起常駐）看各掛勾累計 ms／次數，`resetProf()` 歸零。
-- 實機 v1.13.0（民生西路→石門洞）：①換色恢復（選中路線雨勢色＋光暈，替代路線原色）②開面板「還沒拿到這條路線的資料」：直接打地名開的網址一開始沒座標（dataKey 空）→ 攔到的那份對不上、sawIntercept 為真就不補抓 → `directionsFor` 等不到也補抓 preload ③原生鏡頭 native-miss：Google 改版，原型已無 `EB` → 只看「自有 moveTo 長度 5」，全包，實例由 camArrayOf 挑；修後開面板一次飛到 11.49 級、路線在可見區 ④卡頓：長任務 20 次共 3.0 秒（同一輪縮放）。
-- 卡頓拆解（prof）：routeDraw 每次問 GPU（getParameter／getVertexAttrib，同步）→ 自己記：`vertexAttribPointer`（依 VAO，`glr.attrs`）、bindBuffer（`__rrAb`）、useProgram（`__rrProg`）、OES bindVertexArray（`__rrVao`）、enable/disable、activeTexture／bindTexture、uniform4fv（`glr.u4`）；光暈每幀 0.5 ms → 0.1；樣式貼圖整張重讀（1.4 MB）改成「查到沒見過的樣式才重讀」。結果：長任務 1～7 次、共 50～550 ms；對照組（關掉畫進地圖、Google 背景執行緒＋SVG）4～14 次、0.8～2.6 秒。剩下的主要是分類（routeMask 每次約 2 ms，約 100 次／10 秒）。
-- 測試全過（Chromium）；refetch 退路與狀態追蹤沒有新增單元測試（test_gl 光暈與還原仍過）。
-
-### v1.13.0（2026-12-09）
-- 使用者要求照 11 月定案「從底層替換」，不改疊加。查到：Google 的功能偵測 `typeof OffscreenCanvas` 等＋`transferControlToOffscreen`；實測（使用者 Chrome，robots.txt 頁 document.open 寫入地圖 HTML 前先藏 API）：只藏 OffscreenCanvas 不夠；連 `HTMLCanvasElement.prototype.transferControlToOffscreen` 一起刪 → 地圖畫布回到主執行緒 WebGL、畫面正常。→ `armGlHook()` 開頭刪掉兩個；ⓘ 在還看得到 API 時寫「Google 改在背景執行緒繪製地圖，攔不到」（`mapOffscreen()`，不對畫布呼叫 getContext）。設定關掉「色帶畫進地圖裡」時不藏。
-- 另查到：背景執行緒腳本是同源網址 `…/m=wtd,b,mc`，頁面 CSP 只是 report-only，blob Worker＋importScripts 可行（若哪天 Google 拿掉退路，這是注入 Worker 的路）。
-- 整點圓改回配色第 4 級（K2 #5f249f／M #284774），使用者說地標紫跟白字對比不夠。
-- 12-09 量（1.12.2，SVG 被不透明的地圖畫布擋住、地圖上根本沒色帶）：長路線縮放＋拖動時主執行緒 4 次 57～76 ms 長任務。
-- 測試：test_gl 加 1 項（反證抓到）；test_panel／ribbon／focus／modes／route_mask／short_title／route_pick 全過（Chromium）。
-
-### v1.12.2（2026-12-02 20:5x）
-- 使用者（長繞圈路線，機車 3e9）：開啟時地圖先被甩出去再拉回。在他 Chrome 重現（裝的是 1.12.0）：data-rr-log 只有 fit-plan → fit-done（沒有 native:true），網址 4 秒內在 25.07～25.11 來回跳＝原生鏡頭沒拿到實例、退回舊拖曳（拖曳本身會來回修正＝甩出去再拉回）。原因（推測，強烈）：1.12.0 是「點了才包原型」，地圖靜止時沒有幀，300 ms 內拿不到。實測：頁面載入後就包，30 ms 內就記到實例。→ 腳本初始化就每 250 ms 試著包（最多 30 秒），等待延長到 1 秒，拿不到寫 diag `native-miss`。
-- 退路（舊拖曳）來回修正的問題未修。
-
-### v1.12.1（2026-12-02 20:4x，使用者授權做到完）
-- v1.12.0 使用者驗收四項都 OK。
-- 點格子：原生鏡頭把目標放在「可見區（扣掉底部面板）」中央（`visibleCenterCamera()`，已在中央附近 DEAD_ZONE_PX 內就不動）；退路（拖曳＋鍵盤）維持畫面中心（鍵盤縮放以畫面中心為錨）。
-- 整點圓：配色加 `hour`（K2 #b56aff／M #0597ff，使用者截 Google 地標取色），CSS 變數 `--rr-hour`。
-- 格子：CELL 11、欄距＝列距 14（四面間距 3，GitHub 活躍度比例），刻度取整數像素（色塊奇數寬，中心在半像素）。96 欄＝1344＋地點欄 140＝1484：1512 寬視窗會橫捲（我先前說放得下是算錯，使用者螢幕 1920 沒問題）。
-- 測試（Chromium）全過；test_panel 期望值跟著改（欄距 14、高度 254、地標色）。
-
-### 交接（2026-12-02 20:xx，使用者離開、授權自動進行）
-- **重大發現（未處理、要先討論）**：2026-12-02 使用者 Chrome 上，地圖畫布 `canvas.H1VXrf.JRr1M.DnOnV` 呼叫任何 getContext 都丟 InvalidStateError＝已 transferControlToOffscreen，Google 改在 Worker 裡用 WebGL 畫。我們在主執行緒包 WebGL 原型（armGlHook、shader 改寫、路線換色、光暈）全部攔不到：`__rrRoute.state.patched=false`、`why={}`，ⓘ 顯示「疊在地圖上（還沒接上地圖的繪製）」＝退回 SVG 疊加。11-25 還能換色，推測 Google 這週改版（或分批上線）。選項待談：①包 Worker 建構子把攔截程式注入 Worker（大工程，壓縮名、Blob URL）②放棄畫進地圖，回到 SVG 疊加並改善 ③偵測到 Offscreen 就直接用 SVG。
-- 同時發現：v1.11.3 開啟時「把路線移進可見區」在長路線（民生西路→米詩堤極北藍點）把地圖拖到海上（@24.39,122.75）——舊的拖曳路徑；v1.12.0 改走原生鏡頭就不經過它，但退路仍有此問題（未查）。
-- 開工：先請使用者更新到 v1.12.0、驗：①點格子＝一個連續動作飛到該點 17 級 ②開啟時一次飛到「整條路線在可見區」（可有小數級）③地點欄短名稱 ④ⓘ 是否出現「Google 鏡頭動畫無法使用」警告（console warn）。Firefox 沙箱跨 compartment 可能讓原生鏡頭失敗→應自動退回舊做法。
-- 量各級路線色（Task）沒量成：因上面 Offscreen，diag 沒資料。顏色判斷先改成「深藍紫＋亮度 < 45」（兩個已知級數 #23038e 28、#0e0158 15；替代約 70），在 GL 路徑恢復之前不會生效。
-
-### v1.12.0（2026-12-02）
-- **鏡頭改用 Google 原生動畫**：`nativeFlyTo(lat, lon, zoom)`。讀 Google 程式（三支 m=… 檔，使用者 DevTools 存下）：步驟卡片 click:d7sLvf → `_.eKf` 只改狀態；真正動鏡頭是地圖畫面類別（壓縮名 `_.YRc`）`moveTo(目標鏡頭, null, 選項{H≠2 才動畫}, flow, 回呼)`，比例 ≤256 倍且偏移 ≤1.5 倍範圍才跑動畫（`_.ERc`，遠先拉高再降，~1 s），否則瞬間跳。鏡頭陣列 `[[高度m,經度,緯度],[方位,傾斜,0],[寬,高],13.1,null,[0,0]]`，每級高度減半。實例：`armNativeCamera()` 依特徵（原型自有 moveTo 長度 5＋EB）找類別、包它與父原型方法，Google 每幀呼叫 O4/fZ/oj 時記下 this。flow 用 Proxy 替身（callback 回傳函式本身）。實測 12→17 級 1 秒連續平移縮放、落點精準。失敗（找不到、出錯、4 秒沒完成）→ 回 false，`focusMapOn`／`fitRouteIntoView` 退回舊的拖曳＋鍵盤。fit 改成一次算好「目標級數（可小數）下路線框中心落在可見區中心」的畫面中心（node 驗算：落點 928,310＝可見區中心）。
-- **地點欄短名稱** `shortRowTitle()`：拿掉括號地址、郵遞區號、縣市、區鄉鎮市、（後接路街巷號的）里村；浮動卡片仍完整（使用者要求）。舊版 v0.77 地點欄是「縣市＋鄉鎮」，沒做過路名縮短。測試 `tests/test_short_title.js`（11 例，兩個反證都抓到）。
-- **選中路線色**：`isSelFill` 改「B−R、B−G ≥ 50 且亮度 < 45」；`test_route_mask.js` 12 項＋反證 11 個全抓到。
-- 測試（Chromium）：test_route_mask／short_title／route_pick／focus／panel／ribbon／modes／gl 全過。Firefox 沒跑（沙箱裝不到）。真實頁面：原生鏡頭只在分頁裡手動驗過呼叫方式，腳本整合版未實機驗（要使用者更新）。
-
-### 目前狀態（2026-11-25）
-- **v1.11.1**：①v1.11.0 實機（汽車 民生西路→汐止）三條路線全塗色：替代路線跟選中路線共用國道、也「沿著」，投票比例擋不住。量到：選中本體 #23038e（深）、替代 #3331f3 系（亮），路況只改外框（選中＋路況＝外框 #ffb33f、替代＋路況＝#ffe3b3）→ 只比本體色；路線批裡沿著的組只取本體色最深的那種投票、換色（`fillLum`）②縮放改用鍵盤 +／-（Google 原生一級動畫，畫面中心為錨、保留小數），連按間隔 KEY_ZOOM_GAP_MS 150（60 會少一級）；只能整級，開啟時移進可見區改往下取整。假地圖（harness）加 keydown ±1。v1.11.0 也發現：汽車長路線（石門洞）「跟清單對不上」→ 整條不畫，這是 v1.3 起的既有規則（寧可不畫），未改。
-- **v1.11.0（認路線改看顏色）**：使用者指出 Google 路線一眼就認得出、幾何特徵是間接的。讀 Google 線條程式的兩張樣式貼圖（g 1024×64、e 16384×18，掛暫時 framebuffer readPixels，約 9 ms）：w.xy → g 的像素（P＝g＋b·256、a）→ e 第 18·P.y＋7 列＝本體色、＋10 列＝外框色（同 shader 的 Ca／Aa，_k＝7、_j＝10）。實測選中路線 #23038e／#450efb（自行車、汽車相同）、替代 #3331f3／#b8c9fd、街道灰色系。路況色晚上量不到 → 不寫死：路線批裡「沿著我們路線」的組替它的顏色投票（≥2 次且 ≥ 不沿著×3），學到的顏色之後任何一批（含圖磚批）都直接算路線；學到的有變 `rt.styleVer` 加一、每批重判。Google 改貼圖（texImage2D／texSubImage2D 綁的是那兩張）才重讀。診斷：`__rrRoute.state.votes`、diag 的 groups 第 4 欄＝顏色。測試 `test_route_mask.js` 加 4 項、反證 8 個都抓到。真實頁面還沒驗；路況色還沒實測。
-- **v1.10.3（診斷）**：`window.__rrRoute.state.diag`＝最近 200 次判斷（off、n、route、groups［w.xy、段數、斷點］、hits［沿著幾段/抽幾段］、noData）。原因：①汽車長路線（民生西路→石門洞）11 級 國道1 臺北→汐止段持續沒換色 ②縮放途中閃原色——頁面上包 gl 實例攔不到路線上傳（Google 拿的是載入時的函式參照），只能從腳本裡看。
-- **縮放調查（19:58，使用者 Chrome）**：單一 wheel 事件縮放量很小且非線性（deltaY 100→0.25 級、400→0.38 級）；鍵盤 `+`／`-`（keydown 送到畫布）＝原生 +1 級動畫，以畫面中心為錨；雙擊＝原生 +1 級、以點擊處為錨（該點不動）。現行 smoothZoom＝每 50 ms 一個 wheel、每個 0.32 級。兩者動畫中都有 >40 ms 的空幀（可能是我們的換色判斷或圖磚載入，未拆開）。
-- **v1.10.2 實機（使用者 Chrome，19:20）**：短路線 15～17 級選中路線整條換色、替代路線岔出去那截恢復原色、街道乾淨 ✓；長路線（民生西路→石門洞，46 km）11.7～12 級整條換色 ✓；縮放動畫途中北投那段曾閃 Google 原色，停下後正常（未查）。
-- **v1.10.2**：v1.10.1 實機：15、16、17 級選中路線整條換色、街道與建築乾淨 ✓；17 級終點附近替代路線往南岔出去的一截被塗色 ✗（圖磚裡只剩離路線 200 m 內那截，整組都「貼著」）→ `nearRoute()` 加方向：線段跟最近那段路線 |cos| ≥ RT_PARALLEL（0.7）才算沿著。
-- **v1.10.1**：v1.10.0 實機：15 級整條選中路線換色、替代路線原色 ✓；17 級路線旁短街、建築輪廓、路線底下那條路被塗色 ✗（各組斷點少，單組判斷擋不住）。量到：圖磚批（35 批）全部有斷點 >3 的組，路線批全部 ≤1 → 改成「整批任何一組斷點 > RT_MAX_BREAKS 就整批不算」，再每組看貼不貼著。
-- **v1.10.0**：v1.9.4 實機（自行車短路線）：15 級只有南京東路一小段換色、16.8 級路線旁整塊街道被塗色＋光暈。量到的原因：①同一批線段裡有選中路線＋兩條替代路線（各用自己的樣式 w.xy，例 90,2／90,0／90,1），整批判斷比例不到門檻 ②路線旁街道也在 RT_NEAR（約 200 m）內。改成 `routeMask()`：每批依 w.xy（線段 byte 8～11）分組，每組自己判斷「抽樣貼著比例 ≥ RT_NEAR_SHARE」且「斷點 ≤ RT_MAX_BREAKS（3）」（路線在圖磚裡是一條線、畫外框＋本體兩趟＝1 斷點；街道類斷點很多）；同批非路線線段級數 RT_LV_SKIP（5）＝shader 不換色、光暈那趟收成一點。新測試 `tests/test_route_mask.js`（node，`--mutants` 三個反證都抓到）。真實頁面還沒驗：門檻在真實圖磚上會不會漏認／誤認。
-- **v1.9.2～1.9.4**：v1.9.1 實機（自行車短路線）沒換色——①線段常跟圖磚一起上傳、繪製 offset 落在上傳中間 → `findSub()` 找涵蓋的上傳再切 ②offset 在不同緩衝會重複 → `rt.subs` 依緩衝分開（繪製時用 getVertexAttrib(v, BUFFER_BINDING)）③靜止時自己重畫沿用路線程式裡的相機（是畫快取底圖時的）→ 換成 glr.cam（加存 hi／lo）。v1.9.3 驗到「縮放時 ok 不再增加、notRoute 一直增加」才查出②。更新流程：使用者點 Tampermonkey 圖示「檢查使用者腳本更新」（不跳確認頁；raw 有幾分鐘快取），我讀 `__rrRoute.state.ver` 確認版本。
-- **v1.9.0**：使用者：光暈還有蜈蚣腳（光暈還是我們自己拉的帶子）、反應變慢。①光暈改成把導航路線的每一批線段用 rrOn＝2 再畫一次（頂點 shader 在 `Z=V*.5;` 後把線寬 X×3.2；片段 shader 也改寫：G＝負的離中線 px、.5−F＝半寬，從中線淡出、輸出預乘色），每一批的 offset／k 記在 `rt.batches`，這一幀第一次認出路線時暫時把 v／w／x 指到各批畫光暈再還原；模板位元 0x80「每像素只畫一次」防接頭重疊變深，畫完 clear 這個位元，模板狀態靠攔 stencilFunc／Op／Mask 自己記 ②變慢推測＝每次換欄（scene 換新）所有批次重判路線＋每段線段對全部路線點找最近 → 改成形狀快取（`routeGeo`，key＝時間軸陣列；格網 800 m）只跟形狀有關，換欄只重查級數（`levelsOfPoints`）。舊的自己畫的光暈只剩退路（整條蓋上）時用。
-- **v1.7.3／1.8.0**：長路線一幀用兩次相機程式（3457），路線程式也分兩批各傳一次相機 → v1.7.x 數「第二次相機」認不到路線、完全沒換色（使用者實機看到的蜈蚣＝退路舊色帶）。Google 分幾批是它決定的（可能 3、4 批），1.8.0 改成：路線程式的每次 instanced 繪製，看 v 屬性指向的線段資料（`rt.subs`），`onRoute()` 均勻抽 12 段、中點都離路線折線 < 1.5e-6（約 60 m）才算導航路線（每段資料 offset＋版本只判一次，`rt.cls`，k 也記住免得每次 getUniform）；光暈在這一幀第一次認出路線前畫。
-- **v1.7.1／1.7.2**：v1.7.0 實機換色其實成功（診斷 `window.__rrRoute.state.why.ok`），但靜止幀（只貼快取）沒看到路線繪製就當失敗、整條蓋上舊色帶（掃描線還在）→ `rt.cacheScene`：最近一次全部換色成功時的 scene 等於目前的就只畫標記點。
-- **v1.7.0**：改寫線條程式 3092 的頂點 shader（document-start 攔 shaderSource；簽名用改寫前長度 `glr.srcLen`），加 `rrL`（每段線段一值＝級數，4＝無資料）、`rrOn`、`rrF[5]`／`rrO[5]`；在錨點 `s=texture2D(e,(G?S:R)+T*Q);` 之後換色（G＝外框列）。路線程式每幀第二次上傳相機時先注入光暈（`glInject(gl,'glow')`），之後的 drawArraysInstancedANGLE（包 getExtension 回傳的物件）用 `routeDraw()`：從攔到的 bufferSubData（offset＝v 屬性 offset）解端點（世界＝k.xy＋D·k.w/16，真實頁面對過）、`routeLevels()` 找最近色帶點（從上一段往後找，處理來回同路）、綁每實例屬性。上層注入改 `rt.overlayMode()`：路線換色成功只畫標記點；只畫了光暈畫本體；都沒有就整條（靜止換欄 Google 只貼底圖時就是這個＝舊做法頂著）。shader 編譯失敗會改回原文（`rt.broken`）。在頁面裡實測過：改寫後的 shader 能編譯連結；縮放跨級時路線資料會重新上傳。**沒在真實頁面跑過的**：整個換色流程（要 document-start）。
-- **使用者同意的完整順序**（2026-11-25 15:56）：①v1.6.1 修第 1 批 ②我注入使用者 Chrome 新分頁實測 ③第 2 批調查（攔路線 bufferData、解每段位置、換 shader 重畫形狀不變）④v1.7.0 取代 Google 路線顏色（本體用 Google 的線、光暈用連續帶子；退路：取代→第 1 批疊加→SVG）⑤我再注入實測 ⑥最後請使用者正式安裝驗（重點：靜止時換欄色帶會不會立刻換——注入測不到，因為 Google 的 rAF 參考在載入時就存好了）。不用每步停下來等使用者。
-- **v1.6.6**：v1.6.5 實機色帶整條不見——頁面上隱藏的畫布（display:none，另一個 WebGL context）也跑 1480/548 等程式，注入用在它身上後這一幀就不再注入。實測：可見畫布上注入時 readPixels 有色帶，但 readPixels 讀到的其實是隱藏那張。→ 攔截只處理 `canvas.clientWidth > 0` 的 context（每個 context 判斷一次快取）。
-- **v1.6.5**：使用者實機（v1.6.4）：縮放順 ✓；路線上的小標記（白色小方塊）被色帶蓋住 ✗、轉角仍有蜈蚣腳 ✗。①注入點改成「上層繪圖程式（1480/548、1111/1069、548/378、2506/739）任何一組每幀第一次出現之前」——靜止幀 1480/548 在文字之前畫，推測就是那些小標記（真實頁面還沒驗）②蜈蚣腳＝急轉彎時光暈（離中心 19 px）的斜接延伸往外戳的尖刺 → 光暈延伸上限 1.15 倍，本體維持 2 倍。（帶子裡橫向的細線是 S1 掃描線，本來就是水平的）
-- **v1.6.4**：折線再做 Douglas–Peucker（0.75 px）；連續縮放跨過半級時 250 ms 內先沿用舊網格，停下才重建（避免縮放途中卡一下）。注入實測（合成 5000 點）：中位數 0.2 ms、p90 0.5 ms。
-- **v1.6.3**：使用者實機（v1.6.2）：靜止換欄立刻換色 ✓；縮放不順／定位不準 ✗、蜈蚣條紋 ✗。我在他 Chrome 量長路線（民生西路→石門洞→基隆）注入一幀中位數 408 ms——每幀重算整條路線網格、點數幾千沒略過。改成：①投影後略過離上一點 < 2 px 的點（同 SVG 的 RIBBON_MIN_STEP_PX；點太近時斜接法線亂翻＝帶子自己折疊＝蜈蚣條紋）②網格跟縮放無關（頂點＝建網格時的 px＋斜接法線＋離中心 px，每幀只換 uniform off／a／k），縮放差超過半級、內容或畫布寬變了才重建 ③顏色 hex 轉換快取。假頁實測 6000 點：重建一次約 10 ms，平移與小幅縮放 0 重建。
-- **v1.6.2**：混色／遮罩狀態攔 blendFunc 等自己記（getParameter 那幾個每次約 120 µs）；真實頁面注入實測：注入中位數 0.6 ms、p90 0.9 ms；readPixels 驗過四級＋無資料顏色正確、地名蓋在色帶上。第 2 批調查 4（路線實例資料怎麼上傳、怎麼解、片段 shader 怎麼換色）與「靜止時要整張重畫」這個未知，見知識庫草稿。
-- **v1.6.1**：v1.6.0 實機問題——①靜止時色帶消失（Google 靜止只用 174/152 把快取底圖貼上來、不重算相機，原本只在相機幀注入）→ 每幀都注入（rAF 回呼開始或 174/152 都算新的一幀，沿用上次相機）②變慢、縮放定位不準、Firefox 跳位（每次 drawRibbon 都額外叫 Google 的 rAF 回呼，同一幀可能畫兩次，縮放動畫走太快）→ `glRequestRedraw()` 同一幀只排一次，且 100 ms 內 Google 畫過就不叫 ③蜈蚣條紋（每小段各一個半透明光暈四邊形，轉角內側重疊外側缺口）→ `buildRibbonMesh()` 改成連續帶子（斜接法線、最多 2 倍，碰到無資料才斷開）④〔設定〕加「色帶畫進地圖裡（實驗）」`glRibbon`，關掉＝不攔截（重新整理後生效，當下先 glBreak 退回 SVG）。右邊海上白色方格是 Google 圖磚沒載完的底格（變慢的結果）。
-- **v1.6.0（第 1 批）**：`armGlHook()`（document-start）包 page 的 WebGLRenderingContext.prototype 的 useProgram／uniform3fv／uniformMatrix4fv／uniform1f，與 requestAnimationFrame。shader 長度 3457/1628＝讀相機（中心高位、低位、矩陣、倍率 S）、1111/1069＝文字；文字程式每幀第一次 useProgram 前 `glInject()` 用自己的 program＋VAO 畫 `buildRibbonMesh()` 的三角形（光暈平頭→本體延伸半個外框→標記點），畫完還原 VAO／ARRAY_BUFFER／BLEND 系列／DEPTH／STENCIL／CULL／SCISSOR／mask。`drawRibbon()` 在 `glLive()` 時只交 `glr.scene`（世界座標）並 `glRequestRedraw()`（重排記下的 Google rAF 回呼；150 ms 內沒新的一幀就先畫 SVG 頂著，下一幀注入時清掉）；否則 `drawSvgRibbon()`（舊路徑）。GL 模式不淡出。出錯 `glBreak()` 永久退回 SVG；ⓘ 顯示目前哪一種。整點刻度內圈＝配色第 4 級填色（K2 #5f249f／M #284774）。
-- 測試新增 `tests/test_gl.py`（假 WebGL 頁：shader 長度同真的；檢查注入、文字蓋在色帶上、掃描線、光暈、GL 狀態還原、rAF 要求重畫、認不出就退回；無頭 Firefox 沒有 WebGL，只測載入）。改壞版反證：還原 ARRAY_BUFFER／BLEND、掃描線、rAF 回呼、光暈強度、簽名錯都抓得到。
-- **實機待驗（v1.6.0）**：Chrome 上色帶是否在地名底下、縮放平移時同步；靜止時指到別欄，色帶會不會立刻換（靠重排 Google 的 rAF 回呼，真實頁面沒驗過；不行時會先用 SVG 頂著＝暫時蓋住地名）；Firefox 的 Tampermonkey 沙箱跨 compartment 呼叫是否正常（不行會 glBreak 退回 SVG）；地圖傾斜／旋轉時不畫（`M[1]`、`M[4]` 非 0）。
-- **第 2 批（未做）**：取代 Google 導航路線顏色——路線＝程式 3092/964 每幀第二次上傳相機後的 2 次 ANGLE drawArraysInstanced；頂點 shader 讀懂的部分見知識庫草稿（`_pending/20261125-1020_RouteRain.md` 調查 2、3）。
-- 腳本 v1.5.0：兩套配色 K2 紫（預設）／M 藍，〔設定〕最上面「色帶配色」切換（選了即時預覽、取消改回、儲存才寫 `ribbonPalette`；只換配色不重算路線）。格子／摘要條／圖例用 class `rr-l0～3`／`rr-na`，顏色是根節點 CSS 變數 `--rr-f0～3`／`--rr-o0～3`（`applyPalette()` 寫）；`rainOf()` 不再回傳 color，只回 level。
-- 地圖色帶 `ribbonLayers()`：光暈（feGaussianBlur 5、寬 20、第 3 級填色、不透明度 0.15／0.3／0.45／0.6 依級內插，平頭避免半透明圓頭疊出亮斑）→ 外框 10（該級外框色）→ 填色 6 → S1 掃描線（每 3px 一條、mask 在色帶內）。交界前後 36px 切 3px 小段內插顏色；無資料 #c3c7cc／外框 #9aa0a6，不內插、不發光。拿掉 Google 藍外框。
-- v1.5.1（使用者看 https://claude.ai/artifact/71puiR6Jco8MbSQL3Y3LMe ㉔～㉙、https://claude.ai/artifact/77r6DnCB8raJqgdVbprtak ㉚～㉜ 選）：色帶 14 px（填 10，因 Google 線 15 級實測約 12 px）；格子、摘要條、圖例無外框無光暈；指到／釘住欄框 1px 邊＋8px 光暈（藍／深），標頭與格線兩段用 clip-path 切掉接縫光暈；整點刻度 20px 同心圓（Google 藍內圈＋2px 白圈＋陰影、白字），15 分小點 #bdc1c6。
-- 選定經過（使用者選）：光暈逐級（第 1 級也有、最強 0.6）、S1、色帶 10 px（比較頁 https://claude.ai/artifact/5f3ideF33MQarcBSVAFEkU ㉒～㉓）、無資料 N1＋斜線。
-- v1.4.1 以前：v1.3.x 色帶一定畫 Google 選中那條（`!5i{n}`、dataKey、`routeMismatchReason`）；v1.4.x 重算不收左側面板、點格子＝釘住＋移地圖到畫面中心拉近 17 級。機制細節在知識庫 12 v3.8 第④節。
-- 測試五支：`tests/test_panel.py`、`test_ribbon.py`、`test_modes.py`、`test_focus.py`（都要 `--shots DIR 腳本`）、`test_route_pick.py`（只吃腳本）；Chromium＋Firefox 全過。v1.5.0 新增的檢查都用改壞版反證過（漸變、光暈強度、掃描線、取消改回、斜線、藍外框）。靜態檢查：acorn＋ESLint no-undef（globals 加 GM_*、unsafeWindow）。
-- **實機還沒驗**：v1.5.0 全部（真實 Google 路線上的光暈與掃描線、長路線拖動停下後重畫的速度、兩套配色）；v1.4.1 大範圍路線點格子一次對準；重算後左側面板維持使用者的狀態；原驗收 ②拖動後色帶回來的時機 ③進街景再返回、點地點、自己按展開鈕 ⑤橫捲軸高度。
-
-### 2026-11-24 第 1～3 批的紀錄（以上面為準）
-- 第 1 批 v1.0.0（底部面板＋格線，取代左側表格；收左側面板）；第 2 批 v1.1.0（地圖色帶、拖動淡出、開啟時移進可見區）；第 3 批 v1.2.0（自動隱藏、暫停膠囊、讓位、點地點自動收合）。舊版 v0.77.0（4fe73f7）。
-- 跟定案不同、已在對話裡講過的：刻度軸線 2px／小點 4px（奇偶）；▼ 在摘要條上方；地點欄時間不隨指到的欄換成抵達時刻；標題列太窄依序藏「沿路最高」→縮間距→藏「出發→抵達」；有警告時 ⓘ 變紅。（「點格子只釘住、不移動地圖」已在 v1.4.0 改回會移動。）
-- 色帶插在地圖畫布（最大那張 canvas）正後面當兄弟節點：真實頁面實測容器是 z-index:0，地名、側邊面板、控制項都會疊在色帶上；掛 body 用 fixed 會蓋過側邊面板。
-- 實機驗收發現問題時：照 01 先討論修法再動手。新規則要用改壞版反證。
-- mockup（v3，8 區，1512×888 1:1）：https://claude.ai/artifact/JoMeuCUehc4aovDUuLy6FH
-
-### 定案（使用者選）
-1. 兩個連動的畫面：
-   - **地圖上的路線色帶**：依「某一個出發時間」騎到各點時的雨勢逐段上色，疊在 Google 路線上，pointer-events:none。座標換算用現有 `readViewport()`／`projectToPixel()`／`nodeScreenPoint()`／`findMapCanvas()`。實測地圖畫布一直是整個視窗，收起面板不用重算投影。拖動中網址 @ 不更新（放開約 0.5 秒才更新）→ 偵測到操作就淡出，網址穩定後重畫。白色段（0～20%）保留 Google 的藍框：先畫 Google 藍外框、色帶寬 6 疊上。
-   - **底部時間軸面板**（取代左側面板裡的表格）：固定在地圖區底部，寬＝視窗寬 − 右側 64px（讓縮放鈕／街景小人露出；右下街景縮圖、左下「圖層」縮圖被蓋住，使用者接受）。橫軸出發時間 96 欄一次放下：欄距 13（色塊 12＋間距 1），縱軸路線取樣點（起點在上），列距 16。
-2. 打開時自動收起 Google 左側路線面板（`button[aria-label="收合側邊面板"]`；**先讀完路線資料再收**，收起後路線面板尺寸 0），關閉時展開回去。
-3. 每個取樣點一列，面板高度由使用者拖拉調整，放不下才上下捲。
-4. 開啟時自動把整條路線移進面板上方的可見區（現有 `smoothPan`／`smoothZoom`）。
-5. 介面層次：①標題列 40px（「旅途中的雨」16px、選定的「HH:MM 出發 → HH:MM 抵達」14px、色塊＋「沿路最高 NN%（・雷陣雨）」14px、ⓘ、〔收合〕〔設定〕〔關閉〕56×28；圖例與資料來源收進 ⓘ）②頂邊拖拉把手 ③每欄「沿路最濕」摘要條 ④時間刻度（整點圓 18px、15 分小點）⑤格線（左側地點欄 140px sticky：名稱 12px 截斷＋時間 11px 固定 36px 靠右對齊——使用者要求時間排整齊）。色帶顯示哪一欄：滑鼠指到的欄（藍框）＞ 已釘住的欄（深框＋刻度上 ▼，再點一次取消）＞ 最早一欄。指到某格：地圖上標出那個點＋現有 tooltip。收合：只剩標題列（按鈕字改〔展開〕），色帶保留。文字層次只用字級與顏色分，不用字重。
-6. 自動隱藏：縮放鈕／圖層不隱藏；進街景（網址 `/maps/@…,3a,…`、沒有 /dir/）等路線地圖消失的畫面 → 面板＋色帶自動隱藏、資料保留，回到路線地圖自動恢復原狀（高度、釘住的欄）；使用者自己按〔收合〕的不會被自動展開；判斷用網址＋地標元素兩者（知識庫 12 號第 ⑤ 節）。實測：從街景按返回會回到 /maps/dir/ 且左側面板維持收著。
-7. 暫停膠囊：自動隱藏期間地圖左下角浮「旅途中的雨・暫停」（白底膠囊 36 高），點它叫回，恢復後消失。街景畫面左下沒有「圖層」縮圖，貼左下 24px；回到地圖但仍隱藏時左緣改 110px 讓開「圖層」縮圖。原本插在「選項」旁的按鈕，面板開著時改由面板標題列當入口。
-8. 左側面板被重新打開：使用者自己按展開鈕 → 底部面板左緣讓到展開鈕右邊（x≈528），放不下就橫捲，收起後撐回滿寬。點地圖上的地點（Google 會並排打開「路線」＋「地點卡」，只剩約 570px）→ 底部面板自動收合成標題列（色帶保留；標題列太窄時先省略「沿路最高」），回到路線後自動展開。
-9. 〔已被 2026-11-25 的 K2 紫／M 藍取代，見上〕配色 I（取代現行藍＋洋紅 PALETTE）：0～20% 白 #ffffff／30～40% 淺青 #48e7ff／50～60% 桃紅 #ff72d1／70% 以上 紫 #af00e0，級內不分深淺；格子加 inset 1px rgba(0,0,0,.12) 淡框（白格才看得到）。天氣現象含「雷」（或「大雨／豪雨」字樣）時機率 +20 再查表（往上一級、紫封頂），取代現行 `severityOf()` 的洋紅疊色；tooltip 寫「降雨機率 NN%・雷陣雨（顏色提高一級）」。
-
-### 怎麼做（建議分批，每批推送＋寫草稿，最後一行〔續做〕）
-1. 底部面板＋格線（新配色、地點欄、摘要條、刻度、指到／釘住、收合、拖拉高度），取代左側表格；收左側面板。
-2. 地圖色帶（投影、拖動淡出、白段藍框）＋開啟時把路線移進可見區。
-3. 自動隱藏、暫停膠囊、讓位、點地點自動收合。
-- 每批都在無頭瀏覽器跑畫面測試並看截圖（01 第④條）；真實頁面用使用者 Chrome 驗。
+### 待驗／待辦
+- 待驗：移動中只換色、沒有粗色帶（使用者還沒看清楚）；Firefox 全部（沙箱沒有 Firefox）。
+- 待辦：舊拖曳退路（原生鏡頭失敗才走到）會來回修正；只有經緯度的途經點，網址解析只算到 4 個控制點，沒查影響。
 
 ### 怎麼測
-- 使用者的 Chrome 裝了 Claude in Chrome 與 RouteRain。測試路線：`https://www.google.com/maps/dir/台北市大同區民生西路177號/捷運南京三民站/`（2026-11-24 用的）。截圖逾時時請使用者把 Chrome 視窗移到最前面。可在頁面裡抽 RouteRain 的函式（用 acorn 依節點範圍抽，不要用大括號計數——regex 裡有 `}`）手動跑。
-- 推送前固定六項檢查（01 第 ⑤ 條）。遠端常有 cwa_cache／status 自動 commit，推送前先 `git fetch --depth=50` 再 `rebase --onto`。
-- 相關知識檔：03（第 ④⑦⑩ 節）、12（第 ②④⑤ 節，v3.6 第 ④ 節有 Google Maps 面板實測行為）。
-
-## claude-context-meter（Claude 上下文用量）— 已合併進 bgtsai/claude-chat-tools（2026-11-13），之後在那邊開發；以下是合併前的紀錄
-
-### 目前狀態（2026-11-12）
-- v0.4.0：送出訊息時尾端附 `[ctx NN%・X萬]`（Enter 與送出鈕都攔，下一格再按送出鈕放行；/ 開頭、已有標記不加）。真實編輯器是 tiptap／ProseMirror，插入會變新段落（實測）；Firefox 實機送出已確認。
-- v0.3.0：點標籤開詳細面板（含〔校正〕）、視窗底部三色呼吸燈帶（紅≥80%＞黃≥70%＞藍建議換串），照 mockup 定案。
-- v0.2.0：標籤搬到頁首（⌄ 右邊、交接鈕左邊，class `ccm-meter`；交接腳本 v1.2.0 會排在它後面），只顯示 `NN%`／`NN%・建議換串`，70% 黃、80% 紅。
-- v0.1.0（a748d39），使用者已在 Chrome 安裝；真實頁面驗證可用：標籤顯示用量與「建議換串」，k 自動校正。
-- 準確度：用前一次 /context 的 k 預測下一次，誤差 +3.6%（k 1.82 → 1.735）。
-- 設計與預設值見 `claude-context-meter/README.md`；背景與資料來源比較見知識庫 22 號第 ⑧ 節。
-- 診斷用的 `claude-usage-probe/`（v1.2.0）任務已完成，使用者可以停用。
-
-### 下一步（依序）
-1. **介面**：已完成（v0.3.0），待實機確認。
-   - claude-context-usage-grid v1.1.0 已收成兩層（「顯示用量詳細資料」→ 方格圖 →「顯示原始資料」），待實機確認。
-2. **把用量帶給 Claude**：已完成（v0.4.0）。2026-11-12 Firefox 實機確認：送出後訊息尾端有 `[ctx 49%・49.4萬]`、Claude 讀得到（更新腳本後要重新整理頁面才生效）。Chrome 實機待確認。01 v2.49 已改成讀標記。
-3. **Claude → 腳本**：Claude 回覆裡放固定格式的「下一階段約 N 輪」，腳本讀到就更新判斷（目前固定 15 輪）。**做之前先問**格式。
-4. **未測**：對話被自動壓縮後對話樹會不會變短；Firefox 實機只確認了用量標記，頁首標籤、面板、燈帶、〔校正〕還沒確認；Chrome 實機 v0.2.0 之後都還沒確認。
-
-### 怎麼測
-- 夾具：`cd claude-context-meter/tests && python3 server.py &`，再 `python3 test.py ../ClaudeContextMeter.user.js`（9 項）、`python3 test_ui.py ../ClaudeContextMeter.user.js`（11 項）、`python3 test_tag.py ../ClaudeContextMeter.user.js`（4 項），都是 Chromium＋Firefox。新規則要用改壞版反證，先印替換次數。
-- 真實頁面：使用者 Chrome 裝了 Claude in Chrome，可開自己的分頁讀 `window.__ccm.last`、對話樹、送 `/context`（不呼叫模型、輸出約 3 千 token 會進上下文，別常送）。
-- 自己發工作階段 GET 要帶 `anthropic-version: 2023-06-01`。
+- 測試：route-rain/tests 的 test_panel／test_ribbon／test_focus／test_modes（要 `--shots DIR 腳本`）、test_route_pick、test_gl（Python＋Playwright）、test_route_mask.js／test_short_title.js（node）。**測試另成一個指令，看完沒有 FAIL 才 commit。**推送前六項檢查見知識庫 01 第⑤條；遠端常有 cwa_cache 自動 commit，推送前先 fetch 再 rebase。
+- 雲端跑真的 Google 地圖：分支 rr-diag-20261209 的 route-rain/tests/lab/bisect.py（偽裝顯示卡、機車路線加 `&gl=tw`）；分支上的診斷開關不要合進 main。
+- 使用者 Chrome：Claude in Chrome；不用使用者更新就能測的 robots.txt 載入法見開發紀錄 v1.13.1。使用者自己更新：Tampermonkey 圖示「檢查使用者腳本更新」。
+- 測試路線一律用長的繞圈機車路線（網址見開發紀錄 v1.13.2）。
