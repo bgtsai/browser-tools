@@ -9,6 +9,7 @@
 - 機制：Google 地圖改在主執行緒用 WebGL 畫（document-start 刪 OffscreenCanvas／transferControlToOffscreen），改寫它的線條 shader 換路線色；認路線看樣式貼圖的本體色（深藍紫、亮度 < 45、a ≥ 128）。粗色帶（光暈＋掃描線）只在滑鼠在面板上、地圖沒在動時畫。細節見 route-rain/docs/開發紀錄.md 與知識庫 12 號第⑥節。
 
 ### 待驗／待辦
+- 交接（2026-12-10 00:0x，Route Rain_V9 串）：舊串交接時 C＝62.3 萬（伺服器實際用量）。那串後半在修 Claude 對話工具（bgtsai/claude-chat-tools v0.11～v0.13：伺服器實際用量、壓縮點 78 萬、頁首按鈕樣式），交接在那個 repo 的 CLAUDE.md；等使用者看深色主題下頁首按鈕。
 - 待驗：移動中只換色、沒有粗色帶（使用者還沒看清楚）；Firefox 全部（沙箱沒有 Firefox）。
 - 待辦：舊拖曳退路（原生鏡頭失敗才走到）會來回修正；只有經緯度的途經點，網址解析只算到 4 個控制點，沒查影響。
 
