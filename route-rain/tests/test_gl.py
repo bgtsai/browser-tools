@@ -108,6 +108,8 @@ def run(engine, pw):
     r = pg.evaluate("({ px: window.px, frame: window.__rr.glr.frame, live: window.__rr.glLive(), broken: window.__rr.glr.broken, hasTick: !!window.__rr.glr.tick })")
     px = r['px']
     check('認出兩組程式、注入成功', r['frame'] >= 1 and r['live'] and not r['broken'], r)
+    oc = pg.evaluate("({ tc: 'transferControlToOffscreen' in HTMLCanvasElement.prototype, oc: typeof OffscreenCanvas })")
+    check('v1.13.0：載入時藏起 transferControlToOffscreen 與 OffscreenCanvas（Google 退回主執行緒畫）', oc['tc'] is False and oc['oc'] == 'undefined', oc)
     f0 = (236, 221, 248)
     near = lambda c, t, tol=6: all(abs(c[i] - t[i]) <= tol for i in range(3))
     rows = [px['ribbon'], px['ribbon2'], px['ribbon3']]

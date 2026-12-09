@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.12.2
+// @version      1.13.0
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -213,9 +213,9 @@
     // 色帶、格子、圖例都從這裡取色，切換時不重算路線。
     const PALETTES = {
         // hour＝時間軸整點圓：取 Google 地標圖示的顏色（使用者截圖取色，2026-12-02）
-        k2: { name: 'K2 紫', hour: '#b56aff', fill: ['#ecddf8', '#c9a0eb', '#9d5cde', '#5f249f'],
+        k2: { name: 'K2 紫', hour: '#5f249f', fill: ['#ecddf8', '#c9a0eb', '#9d5cde', '#5f249f'],
             out: ['#b57dea', '#944be2', '#6622af', '#320d5b'] },
-        m: { name: 'M 藍', hour: '#0597ff', fill: ['#dbe2f8', '#95b1eb', '#4a7dc6', '#284774'],
+        m: { name: 'M 藍', hour: '#284774', fill: ['#dbe2f8', '#95b1eb', '#4a7dc6', '#284774'],
             out: ['#6097ea', '#3d73bb', '#274c7f', '#0f2440'] },
     };
     const PALETTE_DEFAULT = 'k2';
@@ -3016,7 +3016,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             `路線比對：${meta.matchNote}`,
             `時間依據：${meta.timeBasis || '不含路況'}`,
             glLive() ? '地圖色帶：畫在地圖裡（在地名、圖示底下，縮放時同步）'
-                : `地圖色帶：疊在地圖上（${glr.broken || '還沒接上地圖的繪製'}）`,
+                : `地圖色帶：疊在地圖上（${mapOffscreen() ? 'Google 改在背景執行緒繪製地圖，攔不到' : glr.broken || '還沒接上地圖的繪製'}）`,
         ];
         const warnings = [];
         // 選出來的路線跟 Google 清單上選中那列對不上：色帶不畫（drawRibbon 看 state.routeMismatch）
@@ -3231,6 +3231,14 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         if (!GL || !GL.prototype || glr.armed) return;
         if (!GM_getValue(KEY_GL, true)) { glr.broken = '已在設定關閉'; return; }
         glr.armed = true;
+        // v1.13.0：Google 2026-12 起把地圖搬到背景執行緒畫（canvas.transferControlToOffscreen → Worker 裡的 WebGL），
+        // 主執行緒的攔截全部碰不到。Google 會先偵測瀏覽器支不支援，不支援就退回主執行緒畫（實測 2026-12-09：
+        // 載入前藏起 transferControlToOffscreen 與 OffscreenCanvas，地圖畫布就回到主執行緒的 WebGL）。
+        try {
+            const CP = w.HTMLCanvasElement && w.HTMLCanvasElement.prototype;
+            if (CP && 'transferControlToOffscreen' in CP) { delete CP.transferControlToOffscreen; glr.hidOffscreen = !('transferControlToOffscreen' in CP); }
+            if (typeof w.OffscreenCanvas === 'function') Object.defineProperty(w, 'OffscreenCanvas', { value: undefined, configurable: true, writable: true });
+        } catch (e) { glr.hidOffscreen = false; }
         const P = GL.prototype;
         const orig = {};
         for (const n of ['useProgram', 'uniform3fv', 'uniformMatrix4fv', 'uniform1f']) orig[n] = P[n];
@@ -5087,6 +5095,13 @@ void main(){
     function canvasRectOf() {
         const el = findMapCanvas();
         return el ? el.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    }
+
+    /** v1.13.0 自我檢查：瀏覽器還看得到 transferControlToOffscreen＝Google 會把地圖交給背景執行緒，畫進地圖的做法失效 */
+    // 不對畫布呼叫 getContext（沒有 context 的畫布會被建一個出來）：看藏 API 有沒有成功
+    function mapOffscreen() {
+        const CP = pageWindow().HTMLCanvasElement;
+        return !!(CP && 'transferControlToOffscreen' in CP.prototype);
     }
 
     /** 回傳最大的那張地圖畫布「元素」——呼叫端會直接對它取尺寸與派送事件 */

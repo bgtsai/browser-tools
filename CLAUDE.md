@@ -2,7 +2,14 @@
 
 每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的交接。
 
-## route-rain（RouteRain・旅途中的雨）— v1.12.2 已推送（原生鏡頭改成載入時就包好）；**下一步：使用者驗收 v1.12.1＋v1.12.2**，再討論「Google 地圖改在背景執行緒（OffscreenCanvas）繪製 → 色帶畫進地圖的整套做法失效」怎麼辦
+## route-rain（RouteRain・旅途中的雨）— v1.13.0 已推送（載入前藏起 OffscreenCanvas，Google 退回主執行緒畫地圖＝原本「畫進地圖」的做法恢復）；**下一步：長路線實機驗換色＋量拖動／縮放卡頓**
+
+### v1.13.0（2026-12-09）
+- 使用者要求照 11 月定案「從底層替換」，不改疊加。查到：Google 的功能偵測 `typeof OffscreenCanvas` 等＋`transferControlToOffscreen`；實測（使用者 Chrome，robots.txt 頁 document.open 寫入地圖 HTML 前先藏 API）：只藏 OffscreenCanvas 不夠；連 `HTMLCanvasElement.prototype.transferControlToOffscreen` 一起刪 → 地圖畫布回到主執行緒 WebGL、畫面正常。→ `armGlHook()` 開頭刪掉兩個；ⓘ 在還看得到 API 時寫「Google 改在背景執行緒繪製地圖，攔不到」（`mapOffscreen()`，不對畫布呼叫 getContext）。設定關掉「色帶畫進地圖裡」時不藏。
+- 另查到：背景執行緒腳本是同源網址 `…/m=wtd,b,mc`，頁面 CSP 只是 report-only，blob Worker＋importScripts 可行（若哪天 Google 拿掉退路，這是注入 Worker 的路）。
+- 整點圓改回配色第 4 級（K2 #5f249f／M #284774），使用者說地標紫跟白字對比不夠。
+- 12-09 量（1.12.2，SVG 被不透明的地圖畫布擋住、地圖上根本沒色帶）：長路線縮放＋拖動時主執行緒 4 次 57～76 ms 長任務。
+- 測試：test_gl 加 1 項（反證抓到）；test_panel／ribbon／focus／modes／route_mask／short_title／route_pick 全過（Chromium）。
 
 ### v1.12.2（2026-12-02 20:5x）
 - 使用者（長繞圈路線，機車 3e9）：開啟時地圖先被甩出去再拉回。在他 Chrome 重現（裝的是 1.12.0）：data-rr-log 只有 fit-plan → fit-done（沒有 native:true），網址 4 秒內在 25.07～25.11 來回跳＝原生鏡頭沒拿到實例、退回舊拖曳（拖曳本身會來回修正＝甩出去再拉回）。原因（推測，強烈）：1.12.0 是「點了才包原型」，地圖靜止時沒有幀，300 ms 內拿不到。實測：頁面載入後就包，30 ms 內就記到實例。→ 腳本初始化就每 250 ms 試著包（最多 30 秒），等待延長到 1 秒，拿不到寫 diag `native-miss`。
