@@ -51,6 +51,9 @@ def run(engine, pw):
     check('摘要格跟格子一樣是圓角正方形', sm[0] == sm[3] and sm[1] == sm[4] and sm[2] == sm[5] and sm[0] == sm[1], sm)
     en = pg.evaluate("(() => { const e = document.querySelector('.rr-end'), r = document.querySelector('.rr-rows'); return e ? [e.textContent, Math.round(e.getBoundingClientRect().top - r.getBoundingClientRect().bottom)] : null; })()")
     check('最底下有「下面沒有資料了」、緊接在最後一列下面', en and en[0] == '下面沒有資料了' and en[1] == 0, en)
+    # v1.14.3：文字置中在方塊表格那一塊（第一格左緣～最後一格右緣）的正下方
+    ec = pg.evaluate("(() => { const e = document.querySelector('.rr-end'), cs = document.querySelectorAll('.rr-row')[0].querySelectorAll('.rr-c'); const a = cs[0].getBoundingClientRect(), b = cs[cs.length - 1].getBoundingClientRect(); const rg = document.createRange(); rg.selectNodeContents(e); const t = rg.getBoundingClientRect(); return [(t.left + t.right) / 2, (a.left + b.right) / 2]; })()")
+    check('「下面沒有資料了」置中在方塊表格正下方', abs(ec[0] - ec[1]) < 1, ec)
     cells = pg.evaluate("[...document.querySelectorAll('.rr-row')[0].querySelectorAll('.rr-c')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width]; })")
     check('每列 96 格', len(cells) == 96, len(cells))
     lefts = [c[0] for c in cells]

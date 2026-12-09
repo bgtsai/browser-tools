@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Route Rain — 路線降雨預報
 // @namespace    https://github.com/bgtsai/browser-tools
-// @version      1.14.2
+// @version      1.14.3
 // @description  在 Google Maps 路線畫面底部加一個時間軸面板，顯示沿途各點在不同出發時間下的降雨機率
 // @author       bgtsai
 // @match        https://www.google.com/maps*
@@ -2009,8 +2009,8 @@ ${field('API 授權碼',
   clip-path:inset(-12px -12px 0 -12px)}
 .${P}-cbr{top:0;border-top:0;border-radius:0 0 3px 3px;clip-path:inset(0 -12px -12px -12px)}
 .${P}-cbh.${P}-hov,.${P}-cbr.${P}-hov{border-color:#1a73e8;box-shadow:0 0 8px 2px rgba(26,115,232,.6);z-index:4}
-.${P}-end{position:sticky;left:0;width:${LABEL_W_PX + 220}px;height:${END_ROW_H_PX}px;line-height:${END_ROW_H_PX}px;
-  padding-left:16px;font-size:11px;color:#9aa0a6}
+.${P}-end{margin-left:${LABEL_W_PX}px;height:${END_ROW_H_PX}px;line-height:${END_ROW_H_PX}px;
+  text-align:center;font-size:11px;color:#9aa0a6}
 .${P}-msg{padding:12px 16px;font-size:13px;color:#3c4043;line-height:1.7;white-space:pre-wrap}
 .${P}-msg b{color:#1a73e8}
 /* ⓘ 點開的說明：圖例與資料來源 */
@@ -2941,7 +2941,8 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         });
         parts.push(`<div class="${P}-cbr ${P}-pinbox" style="height:${rowsH + COLBOX_PAD_PX}px"></div>` +
             `<div class="${P}-cbr ${P}-hov" style="height:${rowsH + COLBOX_PAD_PX}px"></div>`);
-        parts.push(`</div><div class="${P}-end">下面沒有資料了</div></div></div>`);
+        // 「下面沒有資料了」置中在方塊表格那一塊（不含地點欄）的正下方（使用者 2026-12-09）
+        parts.push(`</div><div class="${P}-end" style="width:${cols * COL_PITCH_PX - (COL_PITCH_PX - CELL_PX)}px">下面沒有資料了</div></div></div>`);
         wrap.innerHTML = parts.join('');
 
         const scroll = wrap.querySelector('.' + P + '-scroll');
@@ -4486,8 +4487,9 @@ void main(){
         if (rt.emph === on) return;
         rt.emph = on;
         try {
-            // 收掉頂著的粗 SVG 色帶：SVG 不跟著地圖動，地圖一移動就會留在原地變成一圈錯位的粗線（v1.14.2 使用者截圖）
-            if (!on && glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }
+            // 收掉頂著的粗 SVG 色帶（換色成功過才收：換色從沒成功時 SVG 是唯一的色帶，收了會整條不見——test_ribbon 抓到）
+            // 移動中的那種錯位殘影由 markMapMoving 負責收（v1.14.2 使用者截圖）
+            if (!on && rt.everOk && glr.svgHold) { glr.svgHold = false; clearSvgRibbon(); }
             glRequestRedraw();
             // Google 剛畫過時 glRequestRedraw 會略過（等它自然的下一幀）；地圖剛停下常常就沒有下一幀了 → 補請一次
             const f0 = glr.frame;
