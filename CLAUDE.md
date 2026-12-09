@@ -2,7 +2,13 @@
 
 每支工具各自一個資料夾，總覽見 README.md。這裡只放「進行中」工具的交接。
 
-## route-rain（RouteRain・旅途中的雨）— v1.14.1 已推送；**下一步：使用者實機驗 v1.14.1（四項外觀、移動中不畫粗色帶、停下後滑鼠在面板上會不會開回來、Firefox）**
+## route-rain（RouteRain・旅途中的雨）— v1.14.2 已推送；**下一步：使用者實機驗 v1.14.2（點格子飛過去後不再留一圈錯位的粗色帶、移動中只換色、Firefox）**
+
+### v1.14.2（2026-12-09）
+- 使用者截圖：點格子飛過去後，原地留一圈錯位的粗色帶（要動一下地圖才消失）＝SVG 頂著的那層（svgHold）——SVG 不跟地圖動。要求：粗色帶確定關掉了才縮放／轉跳。
+- 做法：markMapMoving 一開始動就收 SVG；updateEmph 關的時候不管 everOk 都收；holdTimer 在 rt.moving 時不畫 SVG；新增 quietBeforeMove()（markMapMoving＋請 Google 重畫，等到新的一幀或 GL_REDRAW_WAIT_MS）放在 focusMapOn／fitRouteIntoView 開頭（原生鏡頭與退路都經過）。
+- 雲端：飛行途中 moving=true、emph=false、SVG 空 ✓。仍未解：飛完停下、滑鼠一直在面板上時粗色帶不會自己開回來（Google 沒再出幀；SVG 頂著被 rb.faded 擋）；指到別欄或移出再移回就有。
+
 
 ### v1.14.1（2026-12-09）
 - 使用者：地圖移動（縮放、飛到某點）時，就算滑鼠在面板上也先不畫粗色帶，停下來、滑鼠還在面板上才開回來；平常的換色移動中照常（目的是速度）。
