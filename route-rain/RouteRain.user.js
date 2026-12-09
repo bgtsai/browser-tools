@@ -3279,6 +3279,12 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         };
         P.useProgram = function (p) {
             const t0 = performance.now();
+            if (rt.ctxDiag) { try {   // 診斷（rr-diag）：每個 context（含看不見的）用了哪些程式
+                if (!rt.ctxIds) rt.ctxIds = new WeakMap();
+                if (!rt.ctxIds.has(this)) rt.ctxIds.set(this, rt.ctxIds.n = (rt.ctxIds.n || 0) + 1);
+                const cv = this.canvas, key = rt.ctxIds.get(this) + '|' + (cv ? (cv.clientWidth + 'x' + cv.clientHeight + '/' + cv.width + 'x' + cv.height + (cv.isConnected ? '' : '/detached')) : 'nocanvas') + '|' + (p ? sigOf(this, p) : 'null');
+                rt.ctxDiag[key] = (rt.ctxDiag[key] || 0) + 1;
+            } catch (er) { /* 只是診斷 */ } }
             if (p !== glr.prog && !glr.broken && visible(this)) {
                 try {
                     const s = sigOf(this, p);
@@ -3334,7 +3340,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         track('colorMask', (r, g, b, a) => { glr.cm = [r, g, b, a]; });
         track('depthMask', m => { glr.dm = m; });
         armRouteHook(P, visible);
-        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; }, trace(on) { const t = glr.trace; glr.trace = on ? [] : null; return t; }, lvDiag(on) { const t = rt.lvDiag; rt.lvDiagOn = !!on; rt.lvDiag = []; return t; } }; } catch (e) { /* 只是診斷 */ }
+        try { w.__rrRoute = { get state() { return { ver: typeof GM_info !== "undefined" ? GM_info.script.version : "", patched: !!rt.patched, broken: rt.broken, glow: rt.glowBroken, subs: rt.subs.size, why: rt.why, diag: rt.diag, colorHits: rt.colorHits, colorMiss: rt.colorMiss }; }, get prof() { const o = {}; for (const k in PROF) o[k] = [Math.round(PROF[k][0]), PROF[k][1]]; return o; }, resetProf() { for (const k in PROF) delete PROF[k]; }, trace(on) { const t = glr.trace; glr.trace = on ? [] : null; return t; }, ctx(on) { const t = rt.ctxDiag; rt.ctxDiag = on ? {} : null; return t; }, lvDiag(on) { const t = rt.lvDiag; rt.lvDiagOn = !!on; rt.lvDiag = []; return t; } }; } catch (e) { /* 只是診斷 */ }
         // 要求重畫：記下「執行時有畫地圖」的那個 rAF 回呼，之後再排一次。
         // 腳本是 document-start，Google 拿到的就是包過的這個 rAF。
         const raf = w.requestAnimationFrame;
@@ -4051,7 +4057,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
         for (const [key, g] of groups) {
             // 讀得到顏色就只看顏色：選中路線的本體色不管在哪一批、形狀怎樣都算——跟使用者看的是同一個東西
             const pair = pairOf(key);
-            if (pair && style.isRoute(pair)) { take(g); continue; }
+            if (pair && style.isRoute(pair)) { take(g); if (info) (info.take || (info.take = [])).push('color:' + pair); continue; }
             if (pair && !style.fallback()) { if (tile || style.known()) continue; g.colorOnly = true; }
             if (tile) continue;
             g.pair = pair;
@@ -4067,6 +4073,7 @@ ${[0, 1, 2, 3].map(i => `[class].${P}-l${i}{background:var(--${P}-f${i});box-sha
             // 顏色讀得到但不是選中色：不算路線（替代路線共用國道時也「沿著」），只記一筆給 fallback 判斷
             if (g.colorOnly) { style.miss(); continue; }
             take(g);
+            if (info) (info.take || (info.take = [])).push('geom:' + pair + ':fb=' + (style ? style.fallback() : 'nostyle') + ':tile=' + tile);
         }
         return mask;
     }
