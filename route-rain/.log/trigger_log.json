@@ -110,5 +110,9 @@
   {
     "created_at_tw": "2026-12-17T11:26:04+08:00",
     "trigger_event": "schedule"
+  },
+  {
+    "created_at_tw": "2026-12-17T18:21:37+08:00",
+    "trigger_event": "schedule"
   }
 ]
